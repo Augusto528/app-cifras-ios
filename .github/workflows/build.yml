@@ -1,0 +1,53 @@
+name: Compilar
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # Regras do app: rodam no Linux (barato e rápido).
+  testes:
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testes do CifrasCore
+        run: swift test --package-path Packages/CifrasCore
+
+  # App para o iPad: precisa de macOS. Gera o Cifras.ipa (sem assinatura) para instalar
+  # com Sideloadly ou SideStore. Roda só na main e quando pedido, para poupar minutos de Mac.
+  ipa:
+    needs: testes
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versão do Xcode
+        run: xcodebuild -version
+      - name: Gerar o projeto
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Compilar para iPad (sem assinatura)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Cifras.xcodeproj -scheme Cifras -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            build | tail -n 80
+      - name: Montar o .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Cifras.app Payload/
+          zip -qry Cifras.ipa Payload
+          ls -lh Cifras.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cifras-ipa-${{ github.run_number }}
+          path: Cifras.ipa
+          retention-days: 30
