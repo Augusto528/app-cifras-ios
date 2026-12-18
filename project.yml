@@ -1,0 +1,34 @@
+# Projeto do Xcode gerado pelo XcodeGen (o .xcodeproj não fica no repositório).
+# No GitHub Actions: `xcodegen generate` e depois `xcodebuild`.
+name: Cifras
+options:
+  bundleIdPrefix: com.augusto
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  CifrasCore:
+    path: Packages/CifrasCore
+targets:
+  Cifras:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: CifrasCore
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.augusto.cifras.ios
+        PRODUCT_NAME: Cifras
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        # Só iPad por enquanto (2 = iPad). O iPhone entra depois da versão estável.
+        TARGETED_DEVICE_FAMILY: "2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Cifras
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        ENABLE_PREVIEWS: YES
