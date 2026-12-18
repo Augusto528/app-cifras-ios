@@ -34,6 +34,8 @@ public struct Song: Sendable, Equatable, Identifiable {
     public var scoreId: String?
     /// Separador da tela inicial.
     public var groupId: String?
+    /// Pastas onde a música está (pode estar em várias e continua na biblioteca).
+    public var folderIds: [String] = []
 
     public init(id: String = UUID().uuidString, title: String, artist: String = "", originalKey: String? = nil,
                 tuning: String? = nil, capo: Int = 0, content: SongContent = .empty,
@@ -158,6 +160,7 @@ public struct Score: Sendable, Equatable, Identifiable {
     public var lastPlayedAt: Int64?
     public var isFavorite: Bool = false
     public var groupId: String?
+    public var folderIds: [String] = []
 
     public init(id: String, title: String, artist: String = "", fileName: String = "", pageCount: Int = 1,
                 createdAt: Int64 = 0, updatedAt: Int64 = 0) {
