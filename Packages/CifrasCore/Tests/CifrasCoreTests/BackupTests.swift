@@ -171,3 +171,40 @@ import Testing
         #expect(!LibraryFiles.allowedEntry.matches("memos/s1/a.m4a"))
     }
 }
+
+@Suite struct MemoBackupTests {
+    @Test func memosTravelInTheZip() throws {
+        let files = LibraryFiles(root: try BackupTests.tempDir())
+        try FileManager.default.createDirectory(at: files.memosDir("s1"), withIntermediateDirectories: true)
+        let audio = Data((0..<5000).map { UInt8($0 % 200) })
+        try audio.write(to: files.memosDir("s1").appendingPathComponent("memo-20261218-101500.m4a"))
+        let lib = LibraryData(songs: [BackupTests.song("s1", "Canção")])
+        let zip = try files.makeBackup(lib, now: Date(timeIntervalSince1970: 0))
+
+        let other = LibraryFiles(root: try BackupTests.tempDir())
+        let merge = try other.restore(try other.openBackup(zip), into: LibraryData(), strategy: .skip)
+        #expect(merge.songIdMap == ["s1": "s1"])
+        #expect(other.memos("s1").count == 1)
+        #expect(try Data(contentsOf: other.memos("s1")[0]) == audio)
+    }
+
+    @Test func memosFollowRenamedSong() throws {
+        let files = LibraryFiles(root: try BackupTests.tempDir())
+        try FileManager.default.createDirectory(at: files.memosDir("s1"), withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: files.memosDir("s1").appendingPathComponent("memo-1.m4a"))
+        let changed = ChordSheetTextParser.parse("C   F\nOutra letra").content
+        let zip = try files.makeBackup(LibraryData(songs: [BackupTests.song("s1", "Canção")]), now: Date(timeIntervalSince1970: 0))
+
+        let other = LibraryFiles(root: try BackupTests.tempDir())
+        let existing = LibraryData(songs: [BackupTests.song("x", "Canção", body: changed)])
+        let merge = try other.restore(try other.openBackup(zip), into: existing, strategy: .keepBoth)
+        let newId = try #require(merge.songIdMap["s1"])
+        #expect(newId != "x" && other.memos(newId).count == 1 && other.memos("x").isEmpty)
+    }
+
+    @Test func memoEntryNamesAreValidated() {
+        #expect(LibraryFiles.allowedEntry.matches("memos/abc-1/memo-1765411200000.m4a"))
+        #expect(!LibraryFiles.allowedEntry.matches("memos/../memo-1.m4a"))
+        #expect(!LibraryFiles.allowedEntry.matches("memos/abc/x.m4a"))
+    }
+}
