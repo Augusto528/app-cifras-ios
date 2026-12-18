@@ -56,6 +56,20 @@ final class LibraryModel {
         try files.makeBackup(data, appVersion: Self.appVersion)
     }
 
+    /// .zip só com o repertório, as cifras e as partituras dele, para mandar a outro aparelho.
+    func shareSetlist(_ id: String) throws -> URL {
+        guard let shared = data.shareable(setlist: id) else { throw LibraryError(message: "Repertório não encontrado.") }
+        let safe = (shared.setlists.first?.name ?? "repertorio").replacingOccurrences(of: "/", with: "-")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("Repertório \(safe).zip")
+        var out = shared
+        out.exportedAt = Self.nowMs
+        out.appVersion = Self.appVersion
+        try files.writeArchive(out, to: url)
+        return url
+    }
+
     func openBackup(_ url: URL) throws -> LibraryFiles.OpenedBackup {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }

@@ -156,3 +156,32 @@ public enum OcrLayout {
         return s.isEmpty ? 0 : s[s.count / 2]
     }
 }
+
+extension ImportDraft {
+    /// Monta a música a salvar (porta de `ImportViewModel.persist`). Com `previous`, substitui a música
+    /// que já existe mantendo id, favorito, contagem, versão, partitura e anotações.
+    public func makeSong(previous: Song? = nil, versionOf: String? = nil, groupId: String? = nil, folderId: String? = nil,
+                         now: Int64, newId: String = UUID().uuidString) -> Song {
+        let parsed = ChordSheetTextParser.parse(body)
+        var s = Song(id: previous?.id ?? newId, title: title.trimmed, artist: artist.trimmed,
+                     originalKey: key.trimmed.isEmpty ? parsed.key : key.trimmed,
+                     tuning: tuning.trimmed.isEmpty ? nil : tuning.trimmed,
+                     capo: min(max(capo, 0), 12), content: parsed.content,
+                     createdAt: previous?.createdAt ?? now, updatedAt: now, isFavorite: previous?.isFavorite ?? false)
+        s.scrollSpeed = previous?.scrollSpeed
+        s.notes = previous?.notes ?? ""
+        s.bpm = previous?.bpm
+        s.durationSeconds = previous?.durationSeconds
+        s.lastOpenedAt = previous?.lastOpenedAt
+        let listen = (listenUrl ?? "").trimmed
+        s.listenUrl = listen.isEmpty ? previous?.listenUrl : listen
+        s.playCount = previous?.playCount ?? 0
+        s.lastPlayedAt = previous?.lastPlayedAt
+        s.versionGroup = previous?.versionGroup ?? versionOf
+        s.versionName = previous?.versionName ?? versionOf.map { _ in "Importada" }
+        s.scoreId = previous?.scoreId
+        s.groupId = previous?.groupId ?? groupId
+        s.folderIds = previous?.folderIds ?? folderId.map { [$0] } ?? []
+        return s
+    }
+}

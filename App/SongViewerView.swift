@@ -35,6 +35,35 @@ struct SongViewerView: View {
     }
 
     private var preference: AccidentalPreference { AccidentalPreference(rawValue: accidentalRaw) ?? .auto }
+    /// Item do repertório que está sendo tocado (nulo fora de repertório).
+    private var item: SetlistItem? {
+        guard let id = route.setlistId, route.itemIndexes.indices.contains(index) else { return nil }
+        return library.data.setlist(id)?.items[safe: route.itemIndexes[index]]
+    }
+    private func steps(_ song: Song) -> Int { item?.transposeSteps ?? song.transposeSteps }
+    private func capo(_ song: Song) -> Int { item?.playCapo ?? song.effectivePlayCapo }
+
+    /// Muda tom/capo no item do repertório, ou na música quando não há repertório.
+    private func adjust(_ song: Song, steps newSteps: Int? = nil, capo newCapo: Int? = nil, reset: Bool = false) {
+        if let id = route.setlistId, route.itemIndexes.indices.contains(index) {
+            let i = route.itemIndexes[index]
+            try? library.update { d in
+                d.updateSetlist(id, now: LibraryModel.nowMs) { s in
+                    guard s.items.indices.contains(i) else { return }
+                    if reset { s.items[i].transposeSteps = nil; s.items[i].playCapo = nil }
+                    if let newSteps { s.items[i].transposeSteps = newSteps }
+                    if let newCapo { s.items[i].playCapo = newCapo }
+                }
+            }
+        } else {
+            library.adjust(song.id) {
+                if reset { $0.transposeSteps = 0; $0.playCapo = nil }
+                if let newSteps { $0.transposeSteps = newSteps }
+                if let newCapo { $0.playCapo = newCapo == $0.capo ? nil : newCapo }
+            }
+        }
+    }
+
     private var song: Song? { route.songIds.indices.contains(index) ? library.song(route.songIds[index]) : nil }
 
     var body: some View {
@@ -58,7 +87,7 @@ struct SongViewerView: View {
 
     private func viewer(_ song: Song) -> some View {
         let display = KeyDisplay(originalKey: song.originalKey, content: song.content, capo: song.capo,
-                                 steps: song.transposeSteps, playCapo: song.effectivePlayCapo, preference: preference)
+                                 steps: steps(song), playCapo: capo(song), preference: preference)
         var shown = display.shownContent(song.content, preference: preference, degrees: degrees)
         if lyricsOnly { shown = shown.lyricsOnly }
         let content = SectionFolding.fold(SectionFolding.keyed(shown), collapsed: collapsed)
@@ -67,6 +96,10 @@ struct SongViewerView: View {
         return ScrollView([.vertical, .horizontal]) {
             VStack(alignment: .leading, spacing: 12) {
                 if stage { stageHeader(song, display) } else {
+                    if let note = item?.note, !note.isEmpty {
+                        Text(note).font(.callout.bold()).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                    }
                     if !song.notes.isEmpty {
                         Text(song.notes).italic().foregroundStyle(Palette.orange)
                     }
@@ -75,6 +108,7 @@ struct SongViewerView: View {
                 ChordSheetView(content: content, fontSize: size, columns: columns,
                                collapsed: collapsed, onToggle: { key in
                     if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) }
+                    saveCollapsed()
                 })
                 if index + 1 < route.songIds.count, let next = library.song(route.songIds[index + 1]) {
                     Divider()
@@ -92,6 +126,7 @@ struct SongViewerView: View {
         } action: { _, new in metrics = new }
         .simultaneousGesture(swipe)
         .overlay { if stage { stageTapZones } }
+        .background { keyboardPaging }
         .overlay(alignment: .topLeading) {
             if stage { Button("Sair", systemImage: "xmark.circle.fill") { stage = false }
                 .buttonStyle(.borderedProminent).padding() }
@@ -99,7 +134,7 @@ struct SongViewerView: View {
         .safeAreaInset(edge: .bottom) { if !stage || controlsVisible { controls(song, display) } }
         .task(id: running) { await autoScroll(song) }
         .task(id: song.id) {
-            collapsed = []
+            collapsed = Set(item?.collapsed ?? [])
             position.scrollTo(edge: .top)
             library.adjust(song.id) { $0.markPlayed(at: LibraryModel.nowMs) }
         }
@@ -116,10 +151,10 @@ struct SongViewerView: View {
     private func info(_ song: Song, _ d: KeyDisplay) -> String {
         var parts: [String] = []
         if let k = d.displayedKey {
-            parts.append("Tom: \(k)" + (song.transposeSteps != 0 && song.originalKey != nil ? " (original \(song.originalKey!))" : ""))
+            parts.append("Tom: \(k)" + (steps(song) != 0 && song.originalKey != nil ? " (original \(song.originalKey!))" : ""))
         }
-        if song.effectivePlayCapo > 0 {
-            parts.append("Capo \(song.effectivePlayCapo)ª" + (d.shapeKey.map { " (formas de \($0))" } ?? ""))
+        if capo(song) > 0 {
+            parts.append("Capo \(capo(song))ª" + (d.shapeKey.map { " (formas de \($0))" } ?? ""))
         } else if song.capo > 0 {
             parts.append("cifra escrita com capo \(song.capo)")
         }
@@ -146,9 +181,7 @@ struct SongViewerView: View {
                 Picker("Colunas", selection: $columns) {
                     ForEach(1...3, id: \.self) { Text("\($0) coluna(s)").tag($0) }
                 }
-                Button("Voltar ao tom e capo originais") {
-                    library.adjust(song.id) { $0.transposeSteps = 0; $0.playCapo = nil }
-                }
+                Button("Voltar ao tom e capo salvos") { adjust(song, reset: true) }
             }
         }
     }
@@ -158,7 +191,8 @@ struct SongViewerView: View {
             HStack(spacing: 14) {
                 if route.songIds.count > 1 {
                     Button("Anterior", systemImage: "chevron.left") { go(-1) }.disabled(index == 0)
-                    Text("\(index + 1) de \(route.songIds.count)").monospacedDigit()
+                    Text((route.setlistId.flatMap { library.data.setlist($0)?.name }.map { $0 + " · " } ?? "")
+                         + "\(index + 1) de \(route.songIds.count)").monospacedDigit()
                     Button("Próxima", systemImage: "chevron.right") { go(1) }.disabled(index + 1 >= route.songIds.count)
                     Divider().frame(height: 24)
                 }
@@ -175,11 +209,9 @@ struct SongViewerView: View {
                 Button("Meio tom abaixo", systemImage: "minus.circle") { transpose(song, -1) }
                 keyMenu(song, d)
                 Button("Meio tom acima", systemImage: "plus.circle") { transpose(song, 1) }
-                Menu("Capo \(song.effectivePlayCapo)") {
+                Menu("Capo \(capo(song))") {
                     ForEach(0...12, id: \.self) { c in
-                        Button(c == 0 ? "Sem capo" : "Capo \(c)ª casa") {
-                            library.adjust(song.id) { $0.playCapo = c == $0.capo ? nil : c }
-                        }
+                        Button(c == 0 ? "Sem capo" : "Capo \(c)ª casa") { adjust(song, capo: c) }
                     }
                 }
                 Divider().frame(height: 24)
@@ -195,22 +227,20 @@ struct SongViewerView: View {
 
     private func keyMenu(_ song: Song, _ d: KeyDisplay) -> some View {
         let label = d.displayedKey.map { "Tom \($0)" } ?? "Sem tom"
-        let steps = song.transposeSteps
-        return Menu(steps == 0 ? label : "\(label) (\(steps > 0 ? "+" : "")\(steps))") {
+        let current = steps(song)
+        return Menu(current == 0 ? label : "\(label) (\(current > 0 ? "+" : "")\(current))") {
             if let original = song.originalKey, Transposer.parseKey(original) != nil {
-                ForEach(-6..<6, id: \.self) { steps in
-                    let name = Transposer.transposeKey(original, steps: steps, preference: preference) ?? original
-                    Button(name + (steps == 0 ? " (original)" : "")) {
-                        library.adjust(song.id) { $0.transposeSteps = steps }
-                    }
+                ForEach(-6..<6, id: \.self) { n in
+                    let name = Transposer.transposeKey(original, steps: n, preference: preference) ?? original
+                    Button(name + (n == 0 ? " (original)" : "")) { adjust(song, steps: n) }
                 }
             }
-            Button("Voltar ao original") { library.adjust(song.id) { $0.transposeSteps = 0 } }
+            Button("Voltar ao original") { adjust(song, steps: 0) }
         }
     }
 
     private func transpose(_ song: Song, _ delta: Int) {
-        library.adjust(song.id) { $0.transposeSteps = Transposer.normalizeSteps($0.transposeSteps + delta) }
+        adjust(song, steps: Transposer.normalizeSteps(steps(song) + delta))
     }
 
     // MARK: Gestos e rolagem
@@ -220,6 +250,14 @@ struct SongViewerView: View {
             guard route.songIds.count > 1, abs(v.translation.width) > 140,
                   abs(v.translation.width) > abs(v.translation.height) * 2 else { return }
             go(v.translation.width < 0 ? 1 : -1)
+        }
+    }
+
+    private func saveCollapsed() {
+        guard let id = route.setlistId, route.itemIndexes.indices.contains(index) else { return }
+        let i = route.itemIndexes[index], list = collapsed.sorted()
+        try? library.update { d in
+            d.updateSetlist(id, now: LibraryModel.nowMs) { s in if s.items.indices.contains(i) { s.items[i].collapsed = list } }
         }
     }
 
@@ -241,6 +279,18 @@ struct SongViewerView: View {
                     .onTapGesture { page(1) }
             }
         }
+    }
+
+    /// Pedal de Bluetooth e teclado: setas, Page Up/Down e espaço viram a página.
+    private var keyboardPaging: some View {
+        Group {
+            Button("Próxima página") { page(1) }.keyboardShortcut(.pageDown, modifiers: [])
+            Button("Próxima página") { page(1) }.keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Próxima página") { page(1) }.keyboardShortcut(.space, modifiers: [])
+            Button("Página anterior") { page(-1) }.keyboardShortcut(.pageUp, modifiers: [])
+            Button("Página anterior") { page(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+        }
+        .opacity(0).allowsHitTesting(false)
     }
 
     private func page(_ direction: CGFloat) {
