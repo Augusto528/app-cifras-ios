@@ -60,7 +60,7 @@ struct SetlistDetailView: View {
                 Text("Tons: " + keys.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary)
             }
             HStack {
-                Button("Tocar em sequência", systemImage: "play.fill", action: play).buttonStyle(.borderedProminent)
+                Button("Tocar em sequência", systemImage: "play.fill") { play() }.buttonStyle(.borderedProminent)
                 Button("Adicionar", systemImage: "plus") { adding = true }.buttonStyle(.bordered)
                 Button("Separador", systemImage: "rectangle.split.1x2") { separatorTitle = ""; separatorPrompt = true }.buttonStyle(.bordered)
             }
