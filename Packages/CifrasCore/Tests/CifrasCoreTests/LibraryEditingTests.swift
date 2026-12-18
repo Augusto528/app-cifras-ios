@@ -61,3 +61,20 @@ import Testing
         #expect(!lines.contains { $0.contains("G") || $0.contains("|") })
     }
 }
+
+@Suite struct ImportSongTests {
+    @Test func replaceKeepsIdentityAndStats() {
+        var old = Song(id: "x", title: "Canção", artist: "Banda")
+        old.isFavorite = true; old.playCount = 7; old.notes = "entrar no 4"; old.folderIds = ["f"]; old.createdAt = 5
+        let draft = TextImporter.import("Canção\nBanda\nTom: G\n\n[Refrão]\nG   D\nCanto alto")
+        let s = draft.makeSong(previous: old, now: 99)
+        #expect(s.id == "x" && s.isFavorite && s.playCount == 7 && s.notes == "entrar no 4")
+        #expect(s.folderIds == ["f"] && s.createdAt == 5 && s.updatedAt == 99)
+        #expect(s.originalKey == "G" && !s.content.isEmpty)
+    }
+
+    @Test func newVersionPointsToMainSong() {
+        let s = ImportDraft(title: " Nova ", body: "G\nletra").makeSong(versionOf: "main", now: 1, newId: "n")
+        #expect(s.id == "n" && s.title == "Nova" && s.versionGroup == "main" && s.versionName == "Importada")
+    }
+}
