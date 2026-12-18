@@ -7,7 +7,11 @@ struct ViewerRoute: Hashable, Identifiable {
     var songIds: [String]
     var index = 0
     var setlistId: String?
+    /// Com repertório: posição de cada música da fila dentro dos itens do repertório.
+    var itemIndexes: [Int] = []
 }
+
+struct SongIds: Identifiable { let ids: [String]; var id: String { ids.joined(separator: ",") } }
 
 /// Biblioteca ("Cifras", 4.2): busca, filtros, pastas, separadores, versões e seleção múltipla.
 struct LibraryScreen: View {
@@ -22,6 +26,7 @@ struct LibraryScreen: View {
     @State private var editing: Song?
     @State private var creating = false
     @State private var importing = false
+    @State private var addToSetlist: [String]?
     @State private var showSettings = false
     @State private var showGroups = false
     @State private var folderPrompt: FolderPrompt?
@@ -88,6 +93,9 @@ struct LibraryScreen: View {
             .navigationDestination(item: $route) { SongViewerView(route: $0) }
             .sheet(item: $editing) { SongEditorView(original: $0) }
             .sheet(isPresented: $creating) { SongEditorView(original: nil, folderId: folderId) }
+            .sheet(item: Binding(get: { addToSetlist.map { SongIds(ids: $0) } }, set: { addToSetlist = $0?.ids })) { target in
+                AddToSetlistSheet(ids: target.ids) { selecting = false; selection = [] }
+            }
             .sheet(isPresented: $importing) { ImportView(folderId: folderId) }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $showGroups) { GroupsView() }
@@ -156,6 +164,7 @@ struct LibraryScreen: View {
                 Button(f.name) { run { try library.update { $0.addSongs(selection, toFolder: f.id) } } }
             }
         }
+        Button("Adicionar ao repertório") { addToSetlist = visible.map(\.id).filter(selection.contains) }
         Menu("Separador") {
             ForEach(library.data.groups) { g in
                 Button(g.name) { run { try library.update { $0.setGroup(selection, groupId: g.id) } } }
@@ -303,6 +312,7 @@ struct LibraryScreen: View {
                     Button(f.name) { run { try library.update { $0.addSongs([s.id], toFolder: f.id) } } }
                 }
             }
+            Button("Adicionar ao repertório", systemImage: "list.bullet.rectangle") { addToSetlist = [s.id] }
             Menu("Separador na tela inicial", systemImage: "rectangle.3.group") {
                 ForEach(library.data.groups) { g in Button(g.name) { run { try library.update { $0.setGroup([s.id], groupId: g.id) } } } }
                 Button("Nenhum") { run { try library.update { $0.setGroup([s.id], groupId: nil) } } }

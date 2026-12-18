@@ -8,7 +8,7 @@ struct RootView: View {
         TabView {
             Tab("Cifras", systemImage: "music.note.list") { LibraryScreen() }
             Tab("Partituras", systemImage: "doc.richtext") { ComingSoon(title: "Partituras") }
-            Tab("Repertórios", systemImage: "list.bullet.rectangle") { ComingSoon(title: "Repertórios") }
+            Tab("Repertórios", systemImage: "list.bullet.rectangle") { SetlistsScreen() }
             Tab("Acordes", systemImage: "guitars") { ComingSoon(title: "Acordes") }
         }
         .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)

@@ -78,3 +78,52 @@ import Testing
         #expect(s.id == "n" && s.title == "Nova" && s.versionGroup == "main" && s.versionName == "Importada")
     }
 }
+
+@Suite struct SetlistEditingTests {
+    func library() -> LibraryData {
+        var a = Song(id: "a", title: "A"); a.durationSeconds = 180; a.transposeSteps = 2
+        var b = Song(id: "b", title: "B"); b.folderIds = ["f"]; b.versionGroup = "a"; b.groupId = "g"
+        return LibraryData(songs: [a, b, Song(id: "c", title: "C")],
+                           setlists: [SetlistData(id: "r", name: "Culto", items: [
+                               SetlistItem(.separator("Louvor")), SetlistItem(.song("a"), transposeSteps: -1, note: "x"),
+                               SetlistItem(.song("b")), SetlistItem(.song("sumiu")), SetlistItem(.score("p")),
+                           ])],
+                           scores: [Score(id: "p", title: "PDF")])
+    }
+
+    @Test func summaryCountsAndTimes() {
+        let s = library().setlists[0].summary(in: library())
+        #expect(s.songCount == 3 && s.totalSeconds == 180 && s.untimed == 2)
+    }
+
+    @Test func entriesSkipMissingAndKeepOverrides() {
+        let e = library().setlists[0].entries(in: library())
+        #expect(e.map(\.title) == ["Louvor", "A", "B", "PDF"])
+        #expect(e[0].isSeparator && e[1].playedSteps == -1 && e[2].playedSteps == 0 && e[1].note == "x")
+        #expect(e[3].isScore)
+    }
+
+    @Test func addingAndMissingOnly() {
+        var lib = library()
+        #expect(lib.alreadyInSetlist("r", songIds: ["a", "c"]) == ["a"])
+        lib.addToSetlist("r", songIds: ["a", "c"], onlyMissing: true, now: 9)
+        #expect(lib.setlists[0].items.count == 6 && lib.setlists[0].updatedAt == 9)
+        lib.addToSetlist("r", songIds: ["a"], now: 10)
+        #expect(lib.setlists[0].items.count == 7)
+    }
+
+    @Test func duplicateAndShare() {
+        var lib = library()
+        lib.duplicateSetlist("r", newId: "r2", now: 5)
+        #expect(lib.setlists.last?.name == "Culto (cópia)" && lib.setlists.last?.items.count == 5)
+        let share = lib.shareable(setlist: "r")!
+        #expect(share.songs.map(\.id).sorted() == ["a", "b"] && share.setlists.count == 1 && share.folders.isEmpty)
+        #expect(share.songs.allSatisfy { $0.versionGroup == nil && $0.groupId == nil && $0.folderIds.isEmpty })
+        #expect(share.scores.map(\.id) == ["p"])
+    }
+
+    @Test func playQueueMapsItemIndexes() {
+        let q = library().playQueue(setlist: "r")
+        #expect(q.songIds == ["a", "b"] && q.itemIndexes == [1, 2])
+    }
+}

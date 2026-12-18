@@ -44,19 +44,71 @@ struct SettingsView: View {
     }
 }
 
+/// Restaurar um .zip (backup ou repertório recebido): novas entram, iguais são ignoradas e, para
+/// conflitos, o usuário escolhe manter, substituir ou guardar as duas.
+struct RestoreFlow: ViewModifier {
+    @Environment(LibraryModel.self) private var library
+    @Binding var importing: Bool
+    @State private var pending: LibraryFiles.OpenedBackup?
+    @State private var pendingConflicts = 0
+    @State private var message: String?
+
+    private var pendingShown: Binding<Bool> { Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }) }
+    private var messageShown: Binding<Bool> { Binding(get: { message != nil }, set: { if !$0 { message = nil } }) }
+
+    func body(content: Content) -> some View {
+        content
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.zip, .json], onCompletion: picked)
+            .confirmationDialog("\(pendingConflicts) música(s) do arquivo já existem com outra versão",
+                                isPresented: pendingShown, titleVisibility: .visible) {
+                Button("Manter as da biblioteca") { resolve(.skip) }
+                Button("Substituir pelas do arquivo", role: .destructive) { resolve(.replace) }
+                Button("Manter as duas") { resolve(.keepBoth) }
+                Button("Cancelar", role: .cancel) { pending = nil }
+            }
+            .alert("Cifras", isPresented: messageShown) { Button("OK") { message = nil } } message: { Text(message ?? "") }
+    }
+
+    private func picked(_ result: Result<URL, Error>) {
+        do {
+            let opened = try library.openBackup(result.get())
+            let plan = BackupPlanner.plan(opened.data, existing: library.data.songs)
+            if plan.conflicts.isEmpty {
+                finish(try library.restore(opened, strategy: .skip))
+            } else {
+                pendingConflicts = plan.conflicts.count
+                pending = opened
+            }
+        } catch { message = error.localizedDescription }
+    }
+
+    private func resolve(_ strategy: ConflictStrategy) {
+        guard let backup = pending else { return }
+        pending = nil
+        do { finish(try library.restore(backup, strategy: strategy)) } catch { message = error.localizedDescription }
+    }
+
+    private func finish(_ merge: BackupPlanner.Merge) {
+        message = "Pronto: \(merge.addedSongs) música(s) nova(s), \(merge.replacedSongs) substituída(s), "
+            + "\(merge.newScoreIds.count) partitura(s) nova(s)."
+    }
+}
+
+extension View {
+    func restoreFlow(importing: Binding<Bool>) -> some View { modifier(RestoreFlow(importing: importing)) }
+}
+
 /// Backup e restauração (4.10): .zip no mesmo formato do Android.
 struct BackupSection: View {
     @Environment(LibraryModel.self) private var library
     @State private var backupURL: URL?
     @State private var importing = false
-    @State private var pending: LibraryFiles.OpenedBackup?
-    @State private var pendingConflicts = 0
-    @State private var message: String?
+    @State private var error: String?
 
     var body: some View {
         Section {
             Button("Fazer backup", systemImage: "archivebox") {
-                run { backupURL = try library.makeBackup() }
+                do { backupURL = try library.makeBackup() } catch { self.error = error.localizedDescription }
             }
             if let backupURL {
                 ShareLink(item: backupURL) {
@@ -69,47 +121,9 @@ struct BackupSection: View {
         } footer: {
             Text("O backup é um .zip no mesmo formato do app Android. As 5 últimas cópias ficam em Arquivos → No Meu iPad → Cifras → backups.")
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.zip, .json]) { result in
-            run {
-                let opened = try library.openBackup(result.get())
-                let plan = BackupPlanner.plan(opened.data, existing: library.data.songs)
-                if plan.conflicts.isEmpty {
-                    finish(try library.restore(opened, strategy: .skip))
-                } else {
-                    pendingConflicts = plan.conflicts.count
-                    pending = opened
-                }
-            }
-        }
-        .confirmationDialog(
-            "\(pendingConflicts) música(s) do backup já existem com outra versão",
-            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Manter as da biblioteca") { resolve(.skip) }
-            Button("Substituir pelas do backup", role: .destructive) { resolve(.replace) }
-            Button("Manter as duas") { resolve(.keepBoth) }
-            Button("Cancelar", role: .cancel) { pending = nil }
-        }
-        .alert("Cifras", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK") { message = nil }
-        } message: {
-            Text(message ?? "")
-        }
-    }
-
-    private func resolve(_ strategy: ConflictStrategy) {
-        guard let backup = pending else { return }
-        pending = nil
-        run { finish(try library.restore(backup, strategy: strategy)) }
-    }
-
-    private func finish(_ merge: BackupPlanner.Merge) {
-        message = "Backup restaurado: \(merge.addedSongs) música(s) nova(s), \(merge.replacedSongs) substituída(s), "
-            + "\(merge.newScoreIds.count) partitura(s) nova(s)."
-    }
-
-    private func run(_ action: () throws -> Void) {
-        do { try action() } catch { message = error.localizedDescription }
+        .restoreFlow(importing: $importing)
+        .alert("Cifras", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK") { error = nil }
+        } message: { Text(error ?? "") }
     }
 }
