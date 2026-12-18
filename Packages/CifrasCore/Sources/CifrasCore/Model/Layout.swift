@@ -174,3 +174,25 @@ public struct SetlistGroups: Sendable, Equatable {
         return minutes >= 60 ? String(format: "%dh %02dmin", minutes / 60, minutes % 60) : "\(minutes) min"
     }
 }
+
+extension SongContent {
+    /// "Só a letra": sem acordes, sem tablaturas e sem linhas que eram só de acordes.
+    public var lyricsOnly: SongContent {
+        var c = self
+        c.sections = sections.map { s in
+            var out = s
+            out.lines = s.lines.compactMap { line in
+                switch line {
+                case .tab: return nil
+                case .comment: return line
+                case .chords(let l):
+                    if l.hasChords && !l.hasLyrics { return nil }
+                    let text = l.segments.map(\.lyric).joined()
+                    return .chords(ChordLyricLine(segments: text.isEmpty ? [] : [Segment(lyric: text)]))
+                }
+            }
+            return out
+        }
+        return c
+    }
+}

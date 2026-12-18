@@ -30,3 +30,30 @@ extension Color {
         )
     }
 }
+
+extension Color {
+    /// Cor guardada como ARGB (formato do backup do Android).
+    init(argb: Int64) {
+        let v = UInt32(truncatingIfNeeded: argb)
+        self.init(.sRGB, red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255,
+                  blue: Double(v & 0xFF) / 255, opacity: Double((v >> 24) & 0xFF) / 255)
+    }
+
+    var argb: Int64 {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        let c = { (x: CGFloat) in Int64((x * 255).rounded()) }
+        return (c(a) << 24) | (c(r) << 16) | (c(g) << 8) | c(b)
+    }
+}
+
+/// Chaves das preferências (as mesmas telas e padrões do Android, seção 6.4).
+enum Prefs {
+    static let theme = "theme"
+    static let fontSize = "fontSize"
+    static let columns = "columns"
+    static let accidental = "accidental"
+    static let degrees = "degrees"
+    static let lyricsOnly = "lyricsOnly"
+    static let scrollLevel = "scrollLevel"
+}

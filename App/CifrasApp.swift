@@ -6,7 +6,7 @@ struct CifrasApp: App {
 
     var body: some Scene {
         WindowGroup {
-            DemoView()
+            RootView()
                 .environment(library)
                 .tint(Palette.orange)
         }

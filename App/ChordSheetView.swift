@@ -8,6 +8,9 @@ struct ChordSheetView: View {
     var fontSize: CGFloat = 18
     var columns: Int = 1
     var chordColor: Color = Palette.orange
+    /// Partes recolhidas (por `Section.key`); tocar na etiqueta chama `onToggle`.
+    var collapsed: Set<Int> = []
+    var onToggle: ((Int) -> Void)?
 
     @Environment(\.colorScheme) private var scheme
 
@@ -26,7 +29,7 @@ struct ChordSheetView: View {
                 let section = part.sections[s]
                 VStack(alignment: .leading, spacing: 0) {
                     if let label = section.label {
-                        sectionLabel(label, section.type)
+                        sectionLabel(label, section.type, key: section.key, canFold: SectionFolding.canFold(section))
                     }
                     ForEach(section.lines.indices, id: \.self) { l in
                         lineView(section.lines[l])
@@ -38,15 +41,27 @@ struct ChordSheetView: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func sectionLabel(_ label: String, _ type: SectionType) -> some View {
+    @ViewBuilder
+    private func sectionLabel(_ label: String, _ type: SectionType, key: Int, canFold: Bool) -> some View {
         let color = Palette.section(type, dark: scheme == .dark)
-        return Text(type == .chorus ? label.uppercased() : label)
-            .font(.system(size: fontSize * 0.85, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.12), in: Capsule())
-            .padding(.bottom, fontSize * 0.3)
+        let folded = collapsed.contains(key)
+        let chip = HStack(spacing: 4) {
+            if onToggle != nil && canFold {
+                Image(systemName: folded ? "chevron.right" : "chevron.down").font(.system(size: fontSize * 0.6, weight: .bold))
+            }
+            Text(type == .chorus ? label.uppercased() : label)
+        }
+        .font(.system(size: fontSize * 0.85, weight: .semibold))
+        .foregroundStyle(color)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.12), in: Capsule())
+        .padding(.bottom, fontSize * 0.3)
+        if let onToggle, canFold {
+            Button { onToggle(key) } label: { chip }.buttonStyle(.plain)
+        } else {
+            chip
+        }
     }
 
     @ViewBuilder
