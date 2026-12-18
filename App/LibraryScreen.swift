@@ -21,6 +21,7 @@ struct LibraryScreen: View {
     @State private var route: ViewerRoute?
     @State private var editing: Song?
     @State private var creating = false
+    @State private var importing = false
     @State private var showSettings = false
     @State private var showGroups = false
     @State private var folderPrompt: FolderPrompt?
@@ -87,6 +88,7 @@ struct LibraryScreen: View {
             .navigationDestination(item: $route) { SongViewerView(route: $0) }
             .sheet(item: $editing) { SongEditorView(original: $0) }
             .sheet(isPresented: $creating) { SongEditorView(original: nil, folderId: folderId) }
+            .sheet(isPresented: $importing) { ImportView(folderId: folderId) }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $showGroups) { GroupsView() }
             .alert(folderPrompt?.renaming == nil ? "Nova pasta" : "Renomear pasta", isPresented: folderPromptShown, presenting: folderPrompt) { prompt in
@@ -125,6 +127,7 @@ struct LibraryScreen: View {
                 Button("Configurações", systemImage: "gearshape") { showSettings = true }
                 Menu("Adicionar", systemImage: "plus") {
                     Button("Adicionar música", systemImage: "music.note") { creating = true }
+                    Button("Importar música", systemImage: "square.and.arrow.down") { importing = true }
                     Button("Nova pasta", systemImage: "folder.badge.plus") { promptFolder(renaming: nil) }
                     Button("Separadores", systemImage: "rectangle.3.group") { showGroups = true }
                 }
