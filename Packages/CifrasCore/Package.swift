@@ -8,8 +8,12 @@ let package = Package(
     products: [
         .library(name: "CifrasCore", targets: ["CifrasCore"]),
     ],
+    dependencies: [
+        // Ler e gravar o .zip do backup (funciona no iPad e no Linux).
+        .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.19"),
+    ],
     targets: [
-        .target(name: "CifrasCore"),
+        .target(name: "CifrasCore", dependencies: ["ZIPFoundation"]),
         .testTarget(name: "CifrasCoreTests", dependencies: ["CifrasCore"]),
     ]
 )

@@ -4,6 +4,14 @@ import SwiftUI
 /// Tela de teste da etapa 0/1: cola uma cifra e testa transposição, capo, graus e colunas.
 /// Vai ser substituída pela biblioteca e pelo leitor na etapa 3.
 struct DemoView: View {
+    @Environment(LibraryModel.self) private var library
+    /// Música aberta da biblioteca; salvar atualiza ela em vez de criar outra.
+    @State private var current: Song?
+    @State private var showLibrary = false
+    @State private var saving = false
+    @State private var title = ""
+    @State private var artist = ""
+    @State private var saveError: String?
     @State private var text = DemoView.sample
     @State private var steps = 0
     @State private var playCapo = 0
@@ -32,12 +40,28 @@ struct DemoView: View {
                 }
                 .padding(24)
             }
-            .navigationTitle("Cifras")
+            .navigationTitle(current?.title ?? "Cifras")
             .toolbar {
                 ToolbarItemGroup(placement: .bottomBar) { controls(display) }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("Biblioteca", systemImage: "music.note.list") { showLibrary = true }
+                    Button("Salvar", systemImage: "square.and.arrow.down") { startSaving() }
                     Button("Colar cifra", systemImage: "doc.on.clipboard") { editing = true }
                 }
+            }
+            .sheet(isPresented: $showLibrary) {
+                LibraryView { song in load(song) }
+            }
+            .alert("Salvar na biblioteca", isPresented: $saving) {
+                TextField("Título", text: $title)
+                TextField("Artista", text: $artist)
+                Button("Salvar") { save() }
+                Button("Cancelar", role: .cancel) {}
+            }
+            .alert("Não foi possível salvar", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+                Button("OK") { saveError = nil }
+            } message: {
+                Text(saveError ?? "")
             }
             .sheet(isPresented: $editing) {
                 NavigationStack {
@@ -46,6 +70,7 @@ struct DemoView: View {
                         .padding()
                         .navigationTitle("Texto da cifra")
                         .toolbar {
+                            Button("Nova cifra") { text = ""; current = nil }
                             Button("Pronto") { editing = false; steps = 0 }
                         }
                 }
@@ -72,6 +97,41 @@ struct DemoView: View {
         Spacer()
         Button("A−", action: { fontSize = max(12, fontSize - 2) })
         Button("A+", action: { fontSize = min(40, fontSize + 2) })
+    }
+
+    private func startSaving() {
+        let draft = TextImporter.import(text)
+        title = current?.title ?? draft.title
+        artist = current?.artist ?? draft.artist
+        saving = true
+    }
+
+    private func save() {
+        let p = parsed
+        var song = current ?? Song(title: "")
+        song.title = title.trimmingCharacters(in: .whitespaces).isEmpty ? "Sem título" : title
+        song.artist = artist
+        song.originalKey = p.key
+        song.capo = p.capo ?? 0
+        song.tuning = p.tuning
+        song.content = p.content
+        song.transposeSteps = steps
+        song.playCapo = playCapo == song.capo ? nil : playCapo
+        do {
+            try library.save(song)
+            current = library.data.songs.first { $0.id == song.id }
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+
+    private func load(_ song: Song) {
+        var header = song.originalKey.map { "Tom: \($0)\n" } ?? ""
+        if song.capo > 0 { header += "Capo: \(song.capo)\n" }
+        text = header + "\n" + ChordSheetFormatter.format(song.content)
+        current = song
+        steps = song.transposeSteps
+        playCapo = song.effectivePlayCapo
     }
 
     private func info(_ d: KeyDisplay, capo: Int) -> String {
