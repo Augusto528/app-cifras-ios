@@ -24,26 +24,32 @@ final class LibraryModel {
         data = new
     }
 
+    /// Aplica uma mudança e grava. Se a gravação falhar, nada muda na tela.
+    func update(_ change: (inout LibraryData) -> Void) throws {
+        var new = data
+        change(&new)
+        try commit(new)
+    }
+
     /// Cria ou atualiza uma música.
     func save(_ song: Song) throws {
         var s = song
         let now = Self.nowMs
         if s.createdAt == 0 { s.createdAt = now }
         s.updatedAt = now
-        var new = data
-        if let i = new.songs.firstIndex(where: { $0.id == s.id }) { new.songs[i] = s } else { new.songs.append(s) }
-        try commit(new)
+        try update { d in
+            if let i = d.songs.firstIndex(where: { $0.id == s.id }) { d.songs[i] = s } else { d.songs.append(s) }
+        }
     }
 
-    /// Apaga músicas e os itens de repertório que apontavam para elas.
-    func delete(songIds: Set<String>) throws {
-        var new = data
-        new.songs.removeAll { songIds.contains($0.id) }
-        for i in new.setlists.indices {
-            new.setlists[i].items.removeAll { if case .song(let id) = $0.kind { songIds.contains(id) } else { false } }
+    /// Muda só preferências de leitura da música (tom, capo, velocidade, favorito): não conta como edição.
+    func adjust(_ songId: String, _ change: (inout Song) -> Void) {
+        try? update { d in
+            if let i = d.songs.firstIndex(where: { $0.id == songId }) { change(&d.songs[i]) }
         }
-        try commit(new)
     }
+
+    func song(_ id: String) -> Song? { data.songs.first { $0.id == id } }
 
     /// Cria o .zip e devolve o arquivo (também guardado em Documentos/backups, os 5 últimos).
     func makeBackup() throws -> URL {
