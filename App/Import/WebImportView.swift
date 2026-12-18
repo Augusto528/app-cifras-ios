@@ -43,6 +43,7 @@ struct WebImportView: View {
     }
 }
 
+@MainActor
 final class WebHolder {
     let view = WKWebView(frame: .zero)
 }
