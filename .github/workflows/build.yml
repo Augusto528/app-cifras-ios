@@ -49,14 +49,15 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/Cifras.app Payload/
           zip -qry Cifras.ipa Payload
           ls -lh Cifras.ipa
-      # Vai para a release "teste" (sempre a mais recente). Release não conta na cota de
-      # armazenamento de artifacts do Actions, que já está cheia nesta conta.
-      - name: Publicar o .ipa na release "teste"
+      # Release "teste" = o que está na main. Compilações de PR e manuais vão para "previa" (a mais
+      # nova de qualquer branch), para uma não sobrescrever a outra sem avisar.
+      # Release não conta na cota de armazenamento de artifacts do Actions.
+      - name: Publicar o .ipa na release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view teste >/dev/null 2>&1 || \
-            gh release create teste --prerelease --title "Versão de teste" \
-              --notes "Cifras.ipa mais recente. Instale com Sideloadly ou SideStore (veja o README)."
-          gh release upload teste Cifras.ipa --clobber
-          gh release edit teste --notes "Cifras.ipa da compilação ${{ github.run_number }} (${{ github.sha }})."
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then TAG=teste; else TAG=previa; fi
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --prerelease --title "$TAG" --notes "Cifras.ipa. Instale com Sideloadly ou SideStore (veja o README)."
+          gh release upload "$TAG" Cifras.ipa --clobber
+          gh release edit "$TAG" --notes "Cifras.ipa da compilação ${{ github.run_number }}, branch ${{ github.head_ref || github.ref_name }} (${{ github.sha }})."
