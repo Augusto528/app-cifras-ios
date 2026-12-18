@@ -37,6 +37,18 @@ struct LibraryScreen: View {
         var parent: String?
     }
 
+    private var folderPromptShown: Binding<Bool> {
+        Binding(get: { folderPrompt != nil }, set: { if !$0 { folderPrompt = nil } })
+    }
+    private var deletingShown: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+    }
+    private var errorShown: Binding<Bool> {
+        Binding(get: { error != nil }, set: { if !$0 { error = nil } })
+    }
+
+    private var deleteTitle: String { "Excluir \(deleting?.count ?? 0) música(s)?" }
+
     private var summaries: [SongSummary] { library.data.songs.map(\.summary) }
     private var tree: FolderTree { FolderTree(library.data.folders) }
 
@@ -77,18 +89,18 @@ struct LibraryScreen: View {
             .sheet(isPresented: $creating) { SongEditorView(original: nil, folderId: folderId) }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $showGroups) { GroupsView() }
-            .alert(folderPrompt?.renaming == nil ? "Nova pasta" : "Renomear pasta", isPresented: Binding(get: { folderPrompt != nil }, set: { if !$0 { folderPrompt = nil } }), presenting: folderPrompt) { prompt in
+            .alert(folderPrompt?.renaming == nil ? "Nova pasta" : "Renomear pasta", isPresented: folderPromptShown, presenting: folderPrompt) { prompt in
                 TextField("Nome", text: $folderName)
                 Button("Salvar") { saveFolder(prompt) }
                 Button("Cancelar", role: .cancel) {}
             }
-            .confirmationDialog("Excluir \(deleting?.count ?? 0) música(s)?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            .confirmationDialog(deleteTitle, isPresented: deletingShown, titleVisibility: .visible) {
                 Button("Excluir", role: .destructive) {
                     if let ids = deleting { run { try library.update { $0.deleteSongs(ids) } } }
                     deleting = nil; selection = []; selecting = false
                 }
             }
-            .alert("Cifras", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            .alert("Cifras", isPresented: errorShown) {
                 Button("OK") { error = nil }
             } message: { Text(error ?? "") }
         }
@@ -413,44 +425,75 @@ struct GroupsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var newName = ""
 
+    private var sorted: [LibraryGroup] { library.data.groups.sorted { $0.position < $1.position } }
+
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    ForEach(library.data.groups.sorted { $0.position < $1.position }) { g in
-                        TextField("Nome", text: Binding(
-                            get: { g.name },
-                            set: { v in try? library.update { d in
-                                if let i = d.groups.firstIndex(where: { $0.id == g.id }) { d.groups[i].name = v }
-                            } }))
-                    }
-                    .onDelete { offsets in
-                        let sorted = library.data.groups.sorted { $0.position < $1.position }
-                        let ids = offsets.map { sorted[$0].id }
-                        try? library.update { d in ids.forEach { d.deleteGroup($0) } }
-                    }
-                    .onMove { from, to in
-                        var sorted = library.data.groups.sorted { $0.position < $1.position }
-                        sorted.move(fromOffsets: from, toOffset: to)
-                        try? library.update { d in
-                            for (i, g) in sorted.enumerated() { if let j = d.groups.firstIndex(where: { $0.id == g.id }) { d.groups[j].position = i } }
-                        }
-                    }
-                } footer: { Text("As músicas continuam na biblioteca ao apagar um separador.") }
-                Section("Novo separador") {
-                    HStack {
-                        TextField("Ex.: Louvor, Natal", text: $newName)
-                        Button("Criar") {
-                            let name = newName.trimmingCharacters(in: .whitespaces)
-                            guard !name.isEmpty else { return }
-                            try? library.update { $0.groups.append(LibraryGroup(id: UUID().uuidString, name: name, position: $0.groups.count)) }
-                            newName = ""
-                        }
-                    }
-                }
+                existing
+                creator
             }
             .navigationTitle("Separadores")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Pronto") { dismiss() } }; EditButton() }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Pronto") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { EditButton() }
+            }
         }
+    }
+
+    private var existing: some View {
+        Section {
+            ForEach(sorted) { g in
+                TextField("Nome", text: nameBinding(g))
+            }
+            .onDelete(perform: remove)
+            .onMove(perform: move)
+        } footer: {
+            Text("As músicas continuam na biblioteca ao apagar um separador.")
+        }
+    }
+
+    private var creator: some View {
+        Section("Novo separador") {
+            HStack {
+                TextField("Ex.: Louvor, Natal", text: $newName)
+                Button("Criar", action: create)
+            }
+        }
+    }
+
+    private func nameBinding(_ g: LibraryGroup) -> Binding<String> {
+        Binding(
+            get: { g.name },
+            set: { value in
+                try? library.update { d in
+                    if let i = d.groups.firstIndex(where: { $0.id == g.id }) { d.groups[i].name = value }
+                }
+            }
+        )
+    }
+
+    private func remove(_ offsets: IndexSet) {
+        let ids = offsets.map { sorted[$0].id }
+        try? library.update { d in for id in ids { d.deleteGroup(id) } }
+    }
+
+    private func move(_ from: IndexSet, _ to: Int) {
+        var list = sorted
+        list.move(fromOffsets: from, toOffset: to)
+        try? library.update { d in
+            for (position, g) in list.enumerated() {
+                if let j = d.groups.firstIndex(where: { $0.id == g.id }) { d.groups[j].position = position }
+            }
+        }
+    }
+
+    private func create() {
+        let name = newName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        try? library.update { d in
+            d.groups.append(LibraryGroup(id: UUID().uuidString, name: name, position: d.groups.count))
+        }
+        newName = ""
     }
 }
