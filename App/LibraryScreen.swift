@@ -67,7 +67,7 @@ struct LibraryScreen: View {
                     quickRow
                     if list.isEmpty {
                         empty
-                    } else if filters.query.isNotBlank || filters.isActive || library.data.groups.isEmpty {
+                    } else if filters.query.isNotBlankUI || filters.isActive || library.data.groups.isEmpty {
                         grid(list, versions: versions)
                     } else {
                         ForEach(Array(LibrarySearch.sections(list, groups: library.data.groups).enumerated()), id: \.offset) { _, section in
