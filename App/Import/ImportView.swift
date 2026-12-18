@@ -53,7 +53,12 @@ struct ImportView: View {
                 }
             }
             .fullScreenCover(isPresented: $camera) {
-                CameraPicker { image in if let cg = image.cgImage { ocr { try OcrReader.text(from: [cg]) } } }.ignoresSafeArea()
+                CameraPicker { image in
+                    if let cg = image.cgImage {
+                        nonisolated(unsafe) let picture = cg
+                        ocr { try OcrReader.text(from: [picture]) }
+                    }
+                }.ignoresSafeArea()
             }
             .fileImporter(isPresented: $pickPDF, allowedContentTypes: [.pdf]) { result in
                 if case .success(let url) = result { ocr { try OcrReader.text(fromPDF: url) } }
@@ -79,11 +84,11 @@ struct ImportView: View {
         web = URL(string: raw.hasPrefix("http") ? raw : "https://\(raw)")
     }
 
-    private func ocr(_ work: @escaping () async throws -> String) {
+    private func ocr(_ work: @escaping @Sendable () async throws -> String) {
         working = true
         Task {
             do {
-                let found = try await Task.detached { try await work() }.value
+                let found = try await Task.detached(operation: work).value
                 draft = TextImporter.import(found)
             } catch { self.error = error.localizedDescription }
             working = false
