@@ -79,4 +79,5 @@ enum Prefs {
     static let colorScores = "colorScores"
     static let colorSetlists = "colorSetlists"
     static let colorSystem = "colorSystem"
+    static let libraryPreview = "libraryPreview"
 }
