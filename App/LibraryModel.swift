@@ -9,10 +9,14 @@ final class LibraryModel {
     /// Se a biblioteca salva não abriu, nada é gravado por cima dela.
     private(set) var loadError: String?
     let files: LibraryFiles
+    /// Edições anteriores das cifras (20 por música); fica só neste aparelho, fora do backup, como no Android.
+    private(set) var history: [SongHistoryEntry] = []
+    private var historyURL: URL { files.root.appendingPathComponent("history.json") }
 
     init() {
         files = LibraryFiles(root: URL.documentsDirectory)
         do { data = try files.load() } catch { loadError = "Não foi possível abrir a biblioteca: \(error)" }
+        history = (try? JSONDecoder().decode([SongHistoryEntry].self, from: Data(contentsOf: historyURL))) ?? []
     }
 
     static var nowMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
@@ -37,6 +41,13 @@ final class LibraryModel {
         let now = Self.nowMs
         if s.createdAt == 0 { s.createdAt = now }
         s.updatedAt = now
+        if let old = self.song(s.id) {
+            let log = SongHistoryLog.record(old, replacedBy: s, in: history, now: now)
+            if log != history {
+                history = log
+                try? JSONEncoder().encode(log).write(to: historyURL, options: .atomic)
+            }
+        }
         try update { d in
             if let i = d.songs.firstIndex(where: { $0.id == s.id }) { d.songs[i] = s } else { d.songs.append(s) }
         }

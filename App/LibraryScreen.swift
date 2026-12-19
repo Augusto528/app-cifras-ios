@@ -70,6 +70,7 @@ struct LibraryScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     breadcrumb
+                    upcomingPill
                     quickRow
                     if list.isEmpty {
                         empty
@@ -189,6 +190,24 @@ struct LibraryScreen: View {
         }
         .font(.subheadline)
         .opacity(path.isEmpty ? 0.6 : 1)
+    }
+
+    /// Eventos de hoje até daqui a 3 dias: toque para tocar o repertório.
+    @ViewBuilder private var upcomingPill: some View {
+        let today = EpochDay.today
+        let upcoming = LibrarySearch.upcomingEvents(library.data.setlists.map { $0.summary(in: library.data) }, today: today)
+        if let next = upcoming.first, let day = next.eventDate {
+            Button {
+                let q = library.data.playQueue(setlist: next.id)
+                if !q.songIds.isEmpty { route = ViewerRoute(songIds: q.songIds, setlistId: next.id, itemIndexes: q.itemIndexes) }
+            } label: {
+                Label("\(next.name) · \(day == today ? "hoje" : day == today + 1 ? "amanhã" : "em \(day - today) dias")",
+                      systemImage: "calendar.badge.clock")
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Palette.orange.opacity(0.18), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private var quickRow: some View {
