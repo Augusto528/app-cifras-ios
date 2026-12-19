@@ -180,4 +180,13 @@ import Testing
         ]
         #expect(OcrLayout.toText(words) == "G     D\nSanto santo")
     }
+
+    @Test func prefersFullTextWhenCleanReadingLosesMost() throws {
+        let full = "Am       G\nSó a primeira parte\n\nC        F\nSegunda parte da música\n\nAm       G\nTerceira parte aqui"
+        let json = try JSONSerialization.data(withJSONObject: [
+            "title": "Música", "artist": "Banda", "pres": ["Am       G\nSó a primeira parte"], "rawPres": [full], "body": "",
+        ])
+        let text = PageTextExtractor.toImportText(String(decoding: json, as: UTF8.self))
+        #expect(text?.contains("Terceira parte aqui") == true)
+    }
 }

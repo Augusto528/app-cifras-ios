@@ -72,9 +72,12 @@ public enum PageTextExtractor {
         func field(_ name: String) -> String { ((page[name] as? String) ?? "").trimmed }
         // Vários <pre>: fica só com os que têm acordes, na ordem da página.
         func blocks(_ name: String) -> [String] { ((page[name] as? [Any]) ?? []).compactMap { $0 as? String }.filter(hasChords) }
-        // A leitura limpa é a preferida; a renderizada fica de reserva.
+        // A leitura limpa é a preferida; a renderizada fica de reserva. Se a limpa perdeu muito texto
+        // (o site pôs a cifra dentro de elementos que ela descarta), vale a renderizada, que é a página inteira.
         var pres = blocks("pres")
-        if pres.isEmpty { pres = blocks("rawPres") }
+        let rendered = blocks("rawPres")
+        let size = { (b: [String]) in b.reduce(0) { $0 + $1.trimmed.count } }
+        if pres.isEmpty || size(rendered) * 10 > size(pres) * 13 { pres = rendered.isEmpty ? pres : rendered }
         let pre = pres.isEmpty ? field("pre") : pres.map(\.trimmedEnd).joined(separator: "\n\n")
         return build(title: field("title"), artist: field("artist"), keyText: field("key"),
                      pre: pre.trimming(["\n"]), body: field("body"), video: field("video"))
