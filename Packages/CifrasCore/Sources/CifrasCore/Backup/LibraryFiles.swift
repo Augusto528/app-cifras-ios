@@ -12,6 +12,16 @@ public struct LibraryFiles: Sendable {
     public var libraryURL: URL { root.appendingPathComponent("library.json") }
     public var scoresDir: URL { root.appendingPathComponent("scores", isDirectory: true) }
     public var backupsDir: URL { root.appendingPathComponent("backups", isDirectory: true) }
+    public var memosDir: URL { root.appendingPathComponent("memos", isDirectory: true) }
+    public var audioDir: URL { root.appendingPathComponent("audio", isDirectory: true) }
+    public func memosDir(_ songId: String) -> URL { memosDir.appendingPathComponent(songId, isDirectory: true) }
+
+    /// Gravações de ensaio da música, da mais nova para a mais antiga.
+    public func memos(_ songId: String) -> [URL] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: memosDir(songId), includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "m4a" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
     public func pdfURL(_ scoreId: String) -> URL { scoresDir.appendingPathComponent("\(scoreId).pdf") }
 
     /// Biblioteca salva; vazia na primeira vez.
@@ -29,7 +39,7 @@ public struct LibraryFiles: Sendable {
     // MARK: Backup
 
     /// Nomes aceitos dentro do .zip (proteção contra caminhos maliciosos, como no Android).
-    static let allowedEntry = Rx(#"backup\.json|scores/[A-Za-z0-9_-]+\.pdf"#)
+    static let allowedEntry = Rx(#"backup\.json|scores/[A-Za-z0-9_-]+\.pdf|memos/[A-Za-z0-9_-]+/memo-[A-Za-z0-9_-]+\.m4a"#)
 
     /// Cria o .zip do backup em `backups/backup-AAAA-MM-DD-HHmm.zip` e apaga os mais antigos que os 5 últimos.
     public func makeBackup(_ library: LibraryData, now: Date = Date(), appVersion: String? = nil) throws -> URL {
@@ -65,12 +75,19 @@ public struct LibraryFiles: Sendable {
         for score in library.scores where FileManager.default.fileExists(atPath: pdfURL(score.id).path) {
             try archive.addEntry(with: "scores/\(score.id).pdf", relativeTo: root)
         }
+        for song in library.songs {
+            for memo in memos(song.id) {
+                try archive.addEntry(with: "memos/\(song.id)/\(memo.lastPathComponent)", fileURL: memo)
+            }
+        }
     }
 
     /// Backup aberto e pronto para juntar à biblioteca: os PDFs ficam numa pasta temporária.
     public struct OpenedBackup: Sendable {
         public var data: LibraryData
         public var pdfDir: URL
+        /// Pasta com `<id da música>/memo-*.m4a` extraída do .zip.
+        public var memosDir: URL
     }
 
     /// Lê um backup (.zip, ou só o .json dos backups antigos). Só extrai os nomes permitidos.
@@ -82,7 +99,7 @@ public struct LibraryFiles: Sendable {
 
         let head = try FileHandle(forReadingFrom: url).readHandle(count: 2)
         guard head == Data("PK".utf8) else {
-            return OpenedBackup(data: try LibraryData.decode(Data(contentsOf: url)), pdfDir: pdfDir)
+            return OpenedBackup(data: try LibraryData.decode(Data(contentsOf: url)), pdfDir: pdfDir, memosDir: temp.appendingPathComponent("memos"))
         }
         let archive = try Archive(url: url, accessMode: .read)
         var json: Data?
@@ -96,7 +113,7 @@ public struct LibraryFiles: Sendable {
             }
         }
         guard let json else { throw LibraryData.FormatError.notABackup }
-        return OpenedBackup(data: try LibraryData.decode(json), pdfDir: pdfDir)
+        return OpenedBackup(data: try LibraryData.decode(json), pdfDir: pdfDir, memosDir: temp.appendingPathComponent("memos"))
     }
 
     /// Junta o backup à biblioteca e grava. Os PDFs são copiados antes de gravar: se algo falhar,
@@ -111,6 +128,14 @@ public struct LibraryFiles: Sendable {
             guard fm.fileExists(atPath: from.path) else { continue }
             try? fm.removeItem(at: pdfURL(id))
             try fm.copyItem(at: from, to: pdfURL(id))
+        }
+        for (incoming, final) in merge.songIdMap {
+            let from = backup.memosDir.appendingPathComponent(incoming)
+            guard let names = try? fm.contentsOfDirectory(atPath: from.path), !names.isEmpty else { continue }
+            try fm.createDirectory(at: memosDir(final), withIntermediateDirectories: true)
+            for name in names where !fm.fileExists(atPath: memosDir(final).appendingPathComponent(name).path) {
+                try fm.copyItem(at: from.appendingPathComponent(name), to: memosDir(final).appendingPathComponent(name))
+            }
         }
         try save(merge.library)
         try? fm.removeItem(at: backup.pdfDir.deletingLastPathComponent())
