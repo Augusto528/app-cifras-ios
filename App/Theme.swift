@@ -47,6 +47,14 @@ extension Color {
     }
 }
 
+extension Color {
+    /// Cor guardada nas preferências como o número ARGB em texto; vazio = padrão.
+    init?(pref: String) {
+        guard let v = Int64(pref) else { return nil }
+        self.init(argb: v)
+    }
+}
+
 /// Chaves das preferências (as mesmas telas e padrões do Android, seção 6.4).
 enum Prefs {
     static let theme = "theme"
@@ -64,4 +72,11 @@ enum Prefs {
     static let instrument = "instrument"
     static let chordStrip = "chordStrip"
     static let metronomeSound = "metronomeSound"
+    static let fontStyle = "fontStyle"
+    static let chordColor = "chordColor"
+    static let chordStyle = "chordStyle"
+    static let colorSongs = "colorSongs"
+    static let colorScores = "colorScores"
+    static let colorSetlists = "colorSetlists"
+    static let colorSystem = "colorSystem"
 }

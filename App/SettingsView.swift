@@ -15,6 +15,8 @@ struct SettingsView: View {
     @AppStorage(Prefs.instrument) private var instrument = "guitar"
     @AppStorage(Prefs.chordStrip) private var chordStrip = false
     @AppStorage(Prefs.metronomeSound) private var metronomeSound = 0
+    @AppStorage(Prefs.fontStyle) private var fontStyle = "mono"
+    @AppStorage(Prefs.chordStyle) private var chordStyle = "color"
 
     var body: some View {
         NavigationStack {
@@ -26,6 +28,9 @@ struct SettingsView: View {
                     Stepper("Tamanho da fonte: \(Int(fontSize))", value: $fontSize, in: 12...40, step: 2)
                     Picker("Colunas da cifra", selection: $columns) {
                         ForEach(1...3, id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    Picker("Fonte da cifra", selection: $fontStyle) {
+                        Text("Monoespaçada").tag("mono"); Text("Proporcional").tag("prop")
                     }
                 }
                 Section("Rolagem e palco") {
@@ -46,6 +51,16 @@ struct SettingsView: View {
                         Text("Violão").tag("guitar"); Text("Teclado").tag("keyboard")
                     }
                     Toggle("Faixa de acordes no topo da cifra", isOn: $chordStrip)
+                    ColorPrefRow(title: "Cor dos acordes", key: Prefs.chordColor)
+                    Picker("Estilo dos acordes", selection: $chordStyle) {
+                        Text("Só colorido").tag("color"); Text("Com fundo marcado").tag("badge")
+                    }
+                }
+                Section("Cores do app") {
+                    ColorPrefRow(title: "Cifras", key: Prefs.colorSongs)
+                    ColorPrefRow(title: "Partituras", key: Prefs.colorScores)
+                    ColorPrefRow(title: "Repertórios", key: Prefs.colorSetlists)
+                    ColorPrefRow(title: "Sistema (acordes e o resto)", key: Prefs.colorSystem)
                 }
                 BackupSection()
                 Section("Sobre") {
@@ -63,6 +78,7 @@ struct SettingsView: View {
 struct RestoreFlow: ViewModifier {
     @Environment(LibraryModel.self) private var library
     @Binding var importing: Bool
+    var incoming: Binding<URL?> = .constant(nil)
     @State private var pending: LibraryFiles.OpenedBackup?
     @State private var pendingConflicts = 0
     @State private var message: String?
@@ -73,6 +89,9 @@ struct RestoreFlow: ViewModifier {
     func body(content: Content) -> some View {
         content
             .fileImporter(isPresented: $importing, allowedContentTypes: [.zip, .json], onCompletion: picked)
+            .onChange(of: incoming.wrappedValue) { _, url in
+                if let url { incoming.wrappedValue = nil; picked(.success(url)) }
+            }
             .confirmationDialog("\(pendingConflicts) música(s) do arquivo já existem com outra versão",
                                 isPresented: pendingShown, titleVisibility: .visible) {
                 Button("Manter as da biblioteca") { resolve(.skip) }
@@ -109,7 +128,9 @@ struct RestoreFlow: ViewModifier {
 }
 
 extension View {
-    func restoreFlow(importing: Binding<Bool>) -> some View { modifier(RestoreFlow(importing: importing)) }
+    func restoreFlow(importing: Binding<Bool>, incoming: Binding<URL?> = .constant(nil)) -> some View {
+        modifier(RestoreFlow(importing: importing, incoming: incoming))
+    }
 }
 
 /// Backup e restauração (4.10): .zip no mesmo formato do Android.
@@ -157,5 +178,27 @@ enum BuildInfo {
               let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         return lines.indices.contains(i) && !lines[i].isEmpty ? lines[i] : nil
+    }
+}
+
+/// Escolha de cor guardada nas preferências (número ARGB em texto); "Padrão" volta ao laranja.
+struct ColorPrefRow: View {
+    let title: String
+    let key: String
+    @AppStorage private var stored: String
+
+    init(title: String, key: String) {
+        self.title = title; self.key = key
+        _stored = AppStorage(wrappedValue: "", key)
+    }
+
+    var body: some View {
+        HStack {
+            ColorPicker(title, selection: Binding(
+                get: { Color(pref: stored) ?? Palette.orange },
+                set: { stored = String($0.argb) }
+            ), supportsOpacity: false)
+            if !stored.isEmpty { Button("Padrão") { stored = "" }.buttonStyle(.bordered) }
+        }
     }
 }
