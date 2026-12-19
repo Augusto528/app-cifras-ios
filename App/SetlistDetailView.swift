@@ -69,7 +69,7 @@ struct SetlistDetailView: View {
 
     private func row(_ e: SetlistEntry, number: Int?) -> some View {
         Button {
-            if e.songId != nil { play(from: e.entryId) }
+            if !e.isSeparator { play(from: e.entryId) }
         } label: {
             if e.isSeparator {
                 Text(e.title).font(.headline).foregroundStyle(e.color.map(Color.init(argb:)) ?? Palette.orange)
@@ -78,7 +78,10 @@ struct SetlistDetailView: View {
                 HStack(alignment: .top) {
                     Text(number.map(String.init) ?? "").font(.headline.monospacedDigit()).frame(width: 28, alignment: .trailing)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(e.title).font(.headline)
+                        HStack(spacing: 6) {
+                            Text(e.title).font(.headline)
+                            if e.scoreId != nil { Image(systemName: "doc.richtext").foregroundStyle(.secondary) }
+                        }
                         if !e.artist.isEmpty { Text(e.artist).font(.subheadline).foregroundStyle(.secondary) }
                         if let note = e.note, !note.isEmpty {
                             Text(note).font(.caption).padding(.horizontal, 6).background(Palette.orange.opacity(0.15), in: Capsule())
@@ -94,7 +97,7 @@ struct SetlistDetailView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if !e.isSeparator { Button("Tom, capo e nota deste repertório", systemImage: "slider.horizontal.3") { itemSettings = ItemTarget(id: Int(e.entryId)) } }
+            if e.songId != nil { Button("Tom, capo e nota deste repertório", systemImage: "slider.horizontal.3") { itemSettings = ItemTarget(id: Int(e.entryId)) } }
             Button("Tirar do repertório", systemImage: "minus.circle", role: .destructive) { remove([e.entryId]) }
         }
     }
@@ -214,6 +217,13 @@ struct SongPickerSheet: View {
     @State private var folder: String?
     @State private var chosen = Set<String>()
     @State private var asking = false
+    @State private var tab = 0
+
+    private var scores: [Score] {
+        let q = TextNormalizer.normalize(query)
+        let all = library.data.scores.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        return q.isEmpty ? all : all.filter { TextNormalizer.normalize($0.title + " " + $0.artist).contains(q) }
+    }
 
     private var songs: [SongSummary] {
         var f = LibraryFilters(); f.query = query
@@ -224,15 +234,10 @@ struct SongPickerSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(songs, selection: $chosen) { s in
-                VStack(alignment: .leading) {
-                    Text(s.title).font(.headline)
-                    Text(s.artist).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
+            list
             .environment(\.editMode, .constant(.active))
             .searchable(text: $query, prompt: "Pesquisar")
-            .navigationTitle("Escolher músicas")
+            .navigationTitle("Adicionar ao repertório")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
                 ToolbarItem(placement: .principal) {
@@ -251,12 +256,41 @@ struct SongPickerSheet: View {
         }
     }
 
+    @ViewBuilder private var list: some View {
+        VStack(spacing: 0) {
+            Picker("Tipo", selection: $tab) {
+                Text("Cifras (\(songs.count))").tag(0)
+                Text("Partituras (\(scores.count))").tag(1)
+            }
+            .pickerStyle(.segmented).padding(.horizontal).padding(.vertical, 6)
+            if tab == 0 {
+                List(songs.map(\.id), id: \.self, selection: $chosen) { id in
+                    if let s = songs.first(where: { $0.id == id }) {
+                        VStack(alignment: .leading) {
+                            Text(s.title).font(.headline)
+                            Text(s.artist).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } else {
+                List(scores.map { QueueId.score($0.id) }, id: \.self, selection: $chosen) { entry in
+                    if let s = scores.first(where: { QueueId.score($0.id) == entry }) {
+                        VStack(alignment: .leading) {
+                            Text(s.title).font(.headline)
+                            Text(s.artist).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func add() {
         if library.data.alreadyInSetlist(setlistId, songIds: Array(chosen)).isEmpty { commit(onlyMissing: false) } else { asking = true }
     }
 
     private func commit(onlyMissing: Bool) {
-        let ordered = songs.map(\.id).filter(chosen.contains)
+        let ordered = (songs.map(\.id) + scores.map { QueueId.score($0.id) }).filter(chosen.contains)
         try? library.update { $0.addToSetlist(setlistId, songIds: ordered, onlyMissing: onlyMissing, now: LibraryModel.nowMs) }
         dismiss()
     }

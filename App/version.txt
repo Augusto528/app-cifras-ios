@@ -1,2 +1,2 @@
-0.6.1
-etapa 6 fix
+0.7.0
+etapa 7

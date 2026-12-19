@@ -7,7 +7,7 @@ struct RootView: View {
     var body: some View {
         TabView {
             Tab("Cifras", systemImage: "music.note.list") { LibraryScreen() }
-            Tab("Partituras", systemImage: "doc.richtext") { ComingSoon(title: "Partituras") }
+            Tab("Partituras", systemImage: "doc.richtext") { ScoresScreen() }
             Tab("Repertórios", systemImage: "list.bullet.rectangle") { SetlistsScreen() }
             Tab("Acordes", systemImage: "guitars") { ChordDictionaryScreen() }
         }

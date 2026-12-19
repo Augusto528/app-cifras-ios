@@ -29,6 +29,8 @@ struct SongViewerView: View {
     @State private var chordTarget: ChordTarget?
     @State private var showMetronome = false
     @State private var rehearsal = false
+    @State private var scoreRoute: ViewerRoute?
+    @State private var linkingScore: Song?
 
     struct ScrollMetrics: Equatable {
         var offset: CGFloat = 0
@@ -73,13 +75,23 @@ struct SongViewerView: View {
 
     private var song: Song? { route.songIds.indices.contains(index) ? library.song(route.songIds[index]) : nil }
 
+    /// A entrada atual da fila é uma partitura (`score:<id>`).
+    private var scoreEntry: String? { route.songIds.indices.contains(index) ? QueueId.scoreId(route.songIds[index]) : nil }
+
     var body: some View {
         Group {
-            if let song { viewer(song) } else {
+            if let sid = scoreEntry {
+                ScoreViewerView(scoreId: sid,
+                                queueLabel: route.songIds.count > 1 ? queueLabel : nil,
+                                canPrev: index > 0, canNext: index + 1 < route.songIds.count,
+                                onGo: { go($0) }, resume: route.setlistId == nil && route.songIds.count == 1,
+                                stage: $stage)
+                    .id(sid)
+            } else if let song { viewer(song) } else {
                 ContentUnavailableView("Música não encontrada", systemImage: "music.note")
             }
         }
-        .navigationTitle(song?.title ?? "")
+        .navigationTitle(scoreEntry.flatMap { library.data.score($0)?.title } ?? song?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(stage ? .hidden : .visible, for: .navigationBar)
         .toolbar(stage ? .hidden : .visible, for: .tabBar)
@@ -88,6 +100,8 @@ struct SongViewerView: View {
         .sheet(item: $editing) { SongEditorView(original: $0) }
         .sheet(item: $chordTarget) { ChordDiagramView(symbol: $0.id).presentationDetents([.medium]) }
         .sheet(isPresented: $rehearsal) { if let song { RehearsalPanel(song: song) } }
+        .sheet(item: $scoreRoute) { route in NavigationStack { SongViewerView(route: route) } }
+        .sheet(item: $linkingScore) { ScorePickerSheet(song: $0) }
         .onChange(of: running || stage) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; running = false }
     }
@@ -194,6 +208,9 @@ struct SongViewerView: View {
             if let url = song.listenUrl.flatMap(URL.init(string:)) {
                 Link(destination: url) { Image(systemName: "headphones") }
             }
+            if let sid = song.scoreId, library.data.score(sid) != nil {
+                Button("Partitura", systemImage: "doc.richtext") { scoreRoute = ViewerRoute(songIds: [QueueId.score(sid)]) }
+            }
             Button("Modo palco", systemImage: "rectangle.expand.vertical") { stage = true }
             Button("Favorita", systemImage: song.isFavorite ? "star.fill" : "star") {
                 library.adjust(song.id) { $0.isFavorite.toggle() }
@@ -205,6 +222,7 @@ struct SongViewerView: View {
                 Picker("Colunas", selection: $columns) {
                     ForEach(1...3, id: \.self) { Text("\($0) coluna(s)").tag($0) }
                 }
+                Button("Ligar a uma partitura", systemImage: "link") { linkingScore = song }
                 Button("Voltar ao tom e capo salvos") { adjust(song, reset: true) }
             }
         }
@@ -215,8 +233,7 @@ struct SongViewerView: View {
             HStack(spacing: 14) {
                 if route.songIds.count > 1 {
                     Button("Anterior", systemImage: "chevron.left") { go(-1) }.disabled(index == 0)
-                    Text((route.setlistId.flatMap { library.data.setlist($0)?.name }.map { $0 + " · " } ?? "")
-                         + "\(index + 1) de \(route.songIds.count)").monospacedDigit()
+                    Text(queueLabel).monospacedDigit()
                     Button("Próxima", systemImage: "chevron.right") { go(1) }.disabled(index + 1 >= route.songIds.count)
                     Divider().frame(height: 24)
                 }
@@ -290,6 +307,11 @@ struct SongViewerView: View {
         }
     }
 
+    private var queueLabel: String {
+        (route.setlistId.flatMap { library.data.setlist($0)?.name }.map { $0 + " · " } ?? "")
+            + "\(index + 1) de \(route.songIds.count)"
+    }
+
     private func go(_ delta: Int) {
         let next = index + delta
         guard route.songIds.indices.contains(next) else { return }
@@ -318,7 +340,9 @@ struct SongViewerView: View {
         case .nextSong: go(1)
         case .prevSong: go(-1)
         case .toggleScroll: running.toggle()
-        case .toggleLinked, .none: break
+        case .toggleLinked:
+            if let sid = song?.scoreId, library.data.score(sid) != nil { scoreRoute = ViewerRoute(songIds: [QueueId.score(sid)]) }
+        case .none: break
         }
     }
 

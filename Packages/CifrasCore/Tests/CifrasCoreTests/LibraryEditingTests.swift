@@ -110,6 +110,9 @@ import Testing
         #expect(lib.setlists[0].items.count == 6 && lib.setlists[0].updatedAt == 9)
         lib.addToSetlist("r", songIds: ["a"], now: 10)
         #expect(lib.setlists[0].items.count == 7)
+        #expect(lib.alreadyInSetlist("r", songIds: ["score:p", "score:q"]) == ["score:p"])
+        lib.addToSetlist("r", songIds: ["score:q"], now: 11)
+        #expect(lib.setlists[0].items.last?.kind == .score("q"))
     }
 
     @Test func duplicateAndShare() {
@@ -124,6 +127,7 @@ import Testing
 
     @Test func playQueueMapsItemIndexes() {
         let q = library().playQueue(setlist: "r")
-        #expect(q.songIds == ["a", "b"] && q.itemIndexes == [1, 2])
+        #expect(q.songIds == ["a", "b", "score:p"] && q.itemIndexes == [1, 2, 4])
+        #expect(QueueId.scoreId("score:p") == "p" && QueueId.scoreId("p") == nil)
     }
 }

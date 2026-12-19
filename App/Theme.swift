@@ -60,6 +60,7 @@ enum Prefs {
     static let pedalHold = "pedalHold"
     static let pedalTurn = "pedalTurn"
     static let pedalDebounce = "pedalDebounce"
+    static let pedalHalfTurn = "pedalHalfTurn"
     static let instrument = "instrument"
     static let chordStrip = "chordStrip"
     static let metronomeSound = "metronomeSound"
