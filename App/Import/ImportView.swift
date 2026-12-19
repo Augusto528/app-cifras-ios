@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 /// Importar (4.7): colar texto, abrir um site, foto da câmera ou da galeria, PDF de cifra. Termina na prévia.
 struct ImportView: View {
     var folderId: String?
+    /// Texto recebido de um arquivo aberto "com Cifras".
+    var initialText: String?
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var address = ""
@@ -43,6 +45,7 @@ struct ImportView: View {
                 if working { HStack { ProgressView(); Text("Lendo…") } }
             }
             .navigationTitle("Importar música")
+            .onAppear { if text.isEmpty, let initialText { text = initialText } }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
             .navigationDestination(item: $draft) { ImportPreviewView(draft: $0, folderId: folderId, onSaved: { dismiss() }) }
             .sheet(item: $web) { url in

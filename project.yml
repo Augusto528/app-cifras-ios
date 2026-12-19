@@ -16,11 +16,16 @@ targets:
     dependencies:
       - package: CifrasCore
     scheme: {}
-    # Só o que o Xcode não aceita como INFOPLIST_KEY_* (lista); o resto vem das configurações abaixo.
+    # Só o que o Xcode não aceita como INFOPLIST_KEY_* (listas); o resto vem das configurações abaixo.
     info:
       path: Config/Info.plist
       properties:
         NSBonjourServices: ["_cifraspalco._tcp"]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Arquivos da Cifras
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: ["com.adobe.pdf", "public.zip-archive", "com.pkware.zip-archive", "public.plain-text", "public.json"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.augusto.cifras.ios
@@ -28,13 +33,14 @@ targets:
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
-        # Só iPad por enquanto (2 = iPad). O iPhone entra depois da versão estável.
-        TARGETED_DEVICE_FAMILY: "2"
+        # iPad e iPhone (1 = iPhone, 2 = iPad).
+        TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Cifras
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         ENABLE_PREVIEWS: YES
         # Mostra a pasta do app em Arquivos (backups ficam em Cifras/backups).

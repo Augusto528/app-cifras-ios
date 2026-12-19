@@ -7,12 +7,28 @@ struct ChordSheetView: View {
     let content: SongContent
     var fontSize: CGFloat = 18
     var columns: Int = 1
-    var chordColor: Color = Palette.orange
+    var chordColor: Color?
     /// Partes recolhidas (por `Section.key`); tocar na etiqueta chama `onToggle`.
     var collapsed: Set<Int> = []
     var onToggle: ((Int) -> Void)?
 
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(Prefs.fontStyle) private var fontStyle = "mono"
+    @AppStorage(Prefs.chordColor) private var chordPref = ""
+    @AppStorage(Prefs.chordStyle) private var chordStyle = "color"
+
+    private var color: Color { chordColor ?? Color(pref: chordPref) ?? Palette.orange }
+    private var proportional: Bool { fontStyle == "prop" }
+
+    /// Acorde colorido, com fundo marcado se for o estilo escolhido.
+    @ViewBuilder private func chordText(_ text: String, _ font: Font) -> some View {
+        if chordStyle == "badge" {
+            Text(text).font(font.bold()).foregroundStyle(color)
+                .padding(.horizontal, 3).background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+        } else {
+            Text(text).font(font.bold()).foregroundStyle(color)
+        }
+    }
 
     var body: some View {
         let parts = columns > 1 ? SheetColumns.split(SheetColumns.withoutTabs(content), columns: columns) : [content]
@@ -74,13 +90,27 @@ struct ChordSheetView: View {
             Text(text).font(mono).italic()
         case .chords(let l) where l.isBlank:
             Text(" ").font(mono)
+        case .chords(let l) where proportional:
+            // Fonte proporcional: cada trecho da letra leva o acorde dele em cima.
+            let body = Font.system(size: fontSize)
+            HStack(alignment: .bottom, spacing: 0) {
+                ForEach(l.segments.indices, id: \.self) { i in
+                    let seg = l.segments[i]
+                    VStack(alignment: .leading, spacing: 0) {
+                        if l.hasChords {
+                            if let chord = seg.chord { chordText(chord + " ", body) } else { Text(" ").font(body) }
+                        }
+                        Text(seg.lyric).font(body)
+                    }
+                }
+            }
         case .chords:
             let rows = ChordSheetFormatter.formatLine(line)
             let hasChords = { if case .chords(let c) = line { c.hasChords } else { false } }()
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(rows.indices, id: \.self) { r in
                     if hasChords && r == 0 {
-                        Text(rows[r]).font(mono.bold()).foregroundStyle(chordColor)
+                        chordText(rows[r], mono)
                     } else {
                         Text(rows[r]).font(mono)
                     }
