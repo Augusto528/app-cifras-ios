@@ -17,8 +17,8 @@ SwiftUI a partir do app Android. Uso pessoal: o app não vai para a App Store.
 A cada envio para o GitHub, a aba **Actions** do repositório roda os testes. Na `main` (e nos
 pull requests), ela também gera o **Cifras.ipa**:
 
-1. Abra **Releases → Versão de teste** (tag `teste`) no repositório.
-2. Baixe o `Cifras.ipa`. Ele é substituído a cada compilação, então é sempre o mais recente.
+1. Abra **Releases** no repositório. `teste` é o que já está na `main`; `previa` é a compilação mais nova de qualquer branch ou PR.
+2. Baixe o `Cifras.ipa` e veja na descrição da release de qual branch ele veio.
 
 Para gerar de novo sem mudar nada: **Actions → Compilar → Run workflow**.
 
