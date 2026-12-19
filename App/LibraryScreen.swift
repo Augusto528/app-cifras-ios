@@ -28,6 +28,7 @@ struct LibraryScreen: View {
     @State private var importing = false
     @State private var addToSetlist: [String]?
     @State private var showSettings = false
+    @State private var showStage = false
     @State private var showGroups = false
     @State private var folderPrompt: FolderPrompt?
     @State private var folderName = ""
@@ -99,6 +100,7 @@ struct LibraryScreen: View {
             }
             .sheet(isPresented: $importing) { ImportView(folderId: folderId) }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showStage) { StageSyncSheet() }
             .sheet(isPresented: $showGroups) { GroupsView() }
             .alert(folderPrompt?.renaming == nil ? "Nova pasta" : "Renomear pasta", isPresented: folderPromptShown, presenting: folderPrompt) { prompt in
                 TextField("Nome", text: $folderName)
@@ -133,6 +135,7 @@ struct LibraryScreen: View {
                     showFilters = true
                 }
                 .popover(isPresented: $showFilters) { filterPanel }
+                Button("Palco sincronizado", systemImage: StageSync.shared.role == .leading ? "wifi.circle.fill" : "wifi") { showStage = true }
                 Button("Configurações", systemImage: "gearshape") { showSettings = true }
                 Menu("Adicionar", systemImage: "plus") {
                     Button("Adicionar música", systemImage: "music.note") { creating = true }
