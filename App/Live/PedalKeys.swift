@@ -40,6 +40,7 @@ struct PedalSection: View {
     @AppStorage(Prefs.pedalHold) private var hold = false
     @AppStorage(Prefs.pedalTurn) private var turn = 85
     @AppStorage(Prefs.pedalDebounce) private var debounce = 300
+    @AppStorage(Prefs.pedalHalfTurn) private var halfTurn = false
     @State private var learning = false
     @State private var testing = false
 
@@ -64,6 +65,7 @@ struct PedalSection: View {
                 ForEach([50, 75, 85, 100], id: \.self) { Text("\($0)%").tag($0) }
             }
             Toggle("Segurar o botão troca de música", isOn: $hold)
+            Toggle("Meia página na partitura", isOn: $halfTurn)
             Button("Voltar aos botões padrão", role: .destructive) { keysText = "" }
         } header: {
             Text("Pedal e laterais da tela")

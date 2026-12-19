@@ -67,17 +67,17 @@ extension LibraryData {
         setlists[i].updatedAt = now
     }
 
-    /// Adiciona músicas ao fim. Com `onlyMissing`, pula as que já estão no repertório.
+    /// Adiciona músicas (ou partituras, com o prefixo `score:`) ao fim. Com `onlyMissing`, pula as que já estão.
     public mutating func addToSetlist(_ id: String, songIds: [String], onlyMissing: Bool = false, now: Int64) {
         updateSetlist(id, now: now) { s in
-            let present = Set(s.items.compactMap { if case .song(let x) = $0.kind { x } else { nil } })
-            for sid in songIds where !(onlyMissing && present.contains(sid)) { s.items.append(SetlistItem(.song(sid))) }
+            let present = Set(s.items.compactMap { QueueId.entry(of: $0.kind) })
+            for entry in songIds where !(onlyMissing && present.contains(entry)) { s.items.append(SetlistItem(QueueId.kind(entry))) }
         }
     }
 
-    /// Quais das músicas já estão no repertório (para o aviso "Já está no repertório").
+    /// Quais das entradas já estão no repertório (para o aviso "Já está no repertório").
     public func alreadyInSetlist(_ id: String, songIds: [String]) -> [String] {
-        let present = Set((setlist(id)?.items ?? []).compactMap { if case .song(let x) = $0.kind { x } else { nil } })
+        let present = Set((setlist(id)?.items ?? []).compactMap { QueueId.entry(of: $0.kind) })
         return songIds.filter(present.contains)
     }
 
@@ -107,13 +107,39 @@ extension LibraryData {
         return out
     }
 
-    /// Itens do repertório que viram a fila do leitor: músicas, na ordem, com o índice do item.
+    /// Itens do repertório que viram a fila do leitor: músicas e partituras (`score:<id>`), na ordem,
+    /// com o índice do item.
     public func playQueue(setlist id: String) -> (songIds: [String], itemIndexes: [Int]) {
         var ids: [String] = [], idx: [Int] = []
-        let live = Set(songs.map(\.id))
+        let liveSongs = Set(songs.map(\.id)), liveScores = Set(scores.map(\.id))
         for (i, item) in (setlist(id)?.items ?? []).enumerated() {
-            if case .song(let sid) = item.kind, live.contains(sid) { ids.append(sid); idx.append(i) }
+            switch item.kind {
+            case .song(let sid) where liveSongs.contains(sid): ids.append(sid); idx.append(i)
+            case .score(let pid) where liveScores.contains(pid): ids.append(QueueId.score(pid)); idx.append(i)
+            default: break
+            }
         }
         return (ids, idx)
+    }
+}
+
+/// Entradas da fila do leitor: o id de uma música, ou `score:<id>` para uma partitura.
+public enum QueueId {
+    public static func score(_ id: String) -> String { "score:" + id }
+
+    public static func scoreId(_ entry: String) -> String? {
+        entry.hasPrefix("score:") ? String(entry.dropFirst(6)) : nil
+    }
+
+    static func entry(of kind: SetlistItem.Kind) -> String? {
+        switch kind {
+        case .song(let id): id
+        case .score(let id): score(id)
+        case .separator: nil
+        }
+    }
+
+    static func kind(_ entry: String) -> SetlistItem.Kind {
+        scoreId(entry).map(SetlistItem.Kind.score) ?? .song(entry)
     }
 }

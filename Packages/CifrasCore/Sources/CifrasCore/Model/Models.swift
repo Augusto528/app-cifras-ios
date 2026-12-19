@@ -163,6 +163,7 @@ public struct Score: Sendable, Equatable, Identifiable {
     public var isFavorite: Bool = false
     public var groupId: String?
     public var folderIds: [String] = []
+    public var ink = SongInk()
 
     public init(id: String, title: String, artist: String = "", fileName: String = "", pageCount: Int = 1,
                 createdAt: Int64 = 0, updatedAt: Int64 = 0) {

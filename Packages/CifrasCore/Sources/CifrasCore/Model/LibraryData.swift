@@ -291,7 +291,7 @@ extension Score: Codable {
     enum CodingKeys: String, CodingKey {
         case id, title, artist, pageCount, createdAt, updatedAt, cropMargins, playCount, lastPlayedAt,
              isFavorite, folderIds, folderId,
-             fileName, lastOpenedAt, lastPage, groupId
+             fileName, lastOpenedAt, lastPage, groupId, ink
     }
 
     public init(from decoder: Decoder) throws {
@@ -310,6 +310,7 @@ extension Score: Codable {
         lastOpenedAt = try c.decodeIfPresent(Int64.self, forKey: .lastOpenedAt)
         lastPage = try c.decodeIfPresent(Int.self, forKey: .lastPage)
         groupId = try c.decodeIfPresent(String.self, forKey: .groupId)
+        ink = try c.decodeIfPresent(SongInk.self, forKey: .ink) ?? SongInk()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -329,6 +330,7 @@ extension Score: Codable {
         try c.encodeIfPresent(lastOpenedAt, forKey: .lastOpenedAt)
         try c.encodeIfPresent(lastPage, forKey: .lastPage)
         try c.encodeIfPresent(groupId, forKey: .groupId)
+        if !ink.isEmpty { try c.encode(ink, forKey: .ink) }
     }
 }
 
