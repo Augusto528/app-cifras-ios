@@ -12,6 +12,9 @@ struct SettingsView: View {
     @AppStorage(Prefs.accidental) private var accidental = AccidentalPreference.auto.rawValue
     @AppStorage(Prefs.degrees) private var degrees = false
     @AppStorage(Prefs.scrollLevel) private var scrollLevel = 8.0
+    @AppStorage(Prefs.instrument) private var instrument = "guitar"
+    @AppStorage(Prefs.chordStrip) private var chordStrip = false
+    @AppStorage(Prefs.metronomeSound) private var metronomeSound = 0
 
     var body: some View {
         NavigationStack {
@@ -25,9 +28,13 @@ struct SettingsView: View {
                         ForEach(1...3, id: \.self) { Text("\($0)").tag($0) }
                     }
                 }
-                Section("Rolagem") {
+                Section("Rolagem e palco") {
                     Stepper("Velocidade padrão: \(Int(scrollLevel))", value: $scrollLevel, in: 1...20)
+                    Picker("Som do metrônomo", selection: $metronomeSound) {
+                        ForEach(MetronomeEngine.sounds.indices, id: \.self) { Text(MetronomeEngine.sounds[$0].name).tag($0) }
+                    }
                 }
+                PedalSection()
                 Section("Acordes") {
                     Picker("Sustenidos ou bemóis na transposição", selection: $accidental) {
                         Text("Automático").tag(AccidentalPreference.auto.rawValue)
@@ -35,6 +42,10 @@ struct SettingsView: View {
                         Text("Bemóis").tag(AccidentalPreference.flats.rawValue)
                     }
                     Toggle("Graus no lugar dos acordes", isOn: $degrees)
+                    Picker("Instrumento dos diagramas", selection: $instrument) {
+                        Text("Violão").tag("guitar"); Text("Teclado").tag("keyboard")
+                    }
+                    Toggle("Faixa de acordes no topo da cifra", isOn: $chordStrip)
                 }
                 BackupSection()
             }
