@@ -17,8 +17,11 @@ SwiftUI a partir do app Android. Uso pessoal: o app não vai para a App Store.
 A cada envio para o GitHub, a aba **Actions** do repositório roda os testes. Na `main` (e nos
 pull requests), ela também gera o **Cifras.ipa**:
 
-1. Abra **Releases** no repositório. `teste` é o que já está na `main`; `previa` é a compilação mais nova de qualquer branch ou PR.
-2. Baixe o `Cifras.ipa` e veja na descrição da release de qual branch ele veio.
+1. Abra **Releases** no repositório. Cada versão tem a sua, com o nome `v0.6.0-etapa6`, e o arquivo é `Cifras-0.6.0-etapa6.ipa`.
+2. A release marcada como **Latest** é a da `main`; as marcadas como **Pre-release** vêm de PRs ainda não mesclados.
+3. Dentro do app, **Configurações → Sobre** mostra a versão, a etapa e o número da compilação.
+
+Para uma nova etapa, mude `App/version.txt` (linha 1 = versão, linha 2 = etapa).
 
 Para gerar de novo sem mudar nada: **Actions → Compilar → Run workflow**.
 
