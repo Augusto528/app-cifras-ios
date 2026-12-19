@@ -33,6 +33,8 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         ENABLE_PREVIEWS: YES
         # Mostra a pasta do app em Arquivos (backups ficam em Cifras/backups).
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Para gravar seus ensaios."
+        INFOPLIST_KEY_UIBackgroundModes: audio
         INFOPLIST_KEY_NSCameraUsageDescription: "Para fotografar uma cifra e ler o texto dela."
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES

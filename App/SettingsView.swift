@@ -12,6 +12,9 @@ struct SettingsView: View {
     @AppStorage(Prefs.accidental) private var accidental = AccidentalPreference.auto.rawValue
     @AppStorage(Prefs.degrees) private var degrees = false
     @AppStorage(Prefs.scrollLevel) private var scrollLevel = 8.0
+    @AppStorage(Prefs.instrument) private var instrument = "guitar"
+    @AppStorage(Prefs.chordStrip) private var chordStrip = false
+    @AppStorage(Prefs.metronomeSound) private var metronomeSound = 0
 
     var body: some View {
         NavigationStack {
@@ -25,9 +28,13 @@ struct SettingsView: View {
                         ForEach(1...3, id: \.self) { Text("\($0)").tag($0) }
                     }
                 }
-                Section("Rolagem") {
+                Section("Rolagem e palco") {
                     Stepper("Velocidade padrão: \(Int(scrollLevel))", value: $scrollLevel, in: 1...20)
+                    Picker("Som do metrônomo", selection: $metronomeSound) {
+                        ForEach(MetronomeEngine.sounds.indices, id: \.self) { Text(MetronomeEngine.sounds[$0].name).tag($0) }
+                    }
                 }
+                PedalSection()
                 Section("Acordes") {
                     Picker("Sustenidos ou bemóis na transposição", selection: $accidental) {
                         Text("Automático").tag(AccidentalPreference.auto.rawValue)
@@ -35,8 +42,15 @@ struct SettingsView: View {
                         Text("Bemóis").tag(AccidentalPreference.flats.rawValue)
                     }
                     Toggle("Graus no lugar dos acordes", isOn: $degrees)
+                    Picker("Instrumento dos diagramas", selection: $instrument) {
+                        Text("Violão").tag("guitar"); Text("Teclado").tag("keyboard")
+                    }
+                    Toggle("Faixa de acordes no topo da cifra", isOn: $chordStrip)
                 }
                 BackupSection()
+                Section("Sobre") {
+                    LabeledContent("Versão", value: BuildInfo.description)
+                }
             }
             .navigationTitle("Configurações")
             .toolbar { Button("Fechar") { dismiss() } }
@@ -125,5 +139,23 @@ struct BackupSection: View {
         .alert("Cifras", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
         } message: { Text(error ?? "") }
+    }
+}
+
+/// Versão deste app: número e etapa vêm de `App/version.txt`; a compilação é o número da execução no GitHub.
+enum BuildInfo {
+    static var version: String { line(0) ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") }
+    static var stage: String? { line(1) }
+    static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?" }
+
+    static var description: String {
+        "\(version)" + (stage.map { " (\($0))" } ?? "") + " · compilação \(build)"
+    }
+
+    private static func line(_ i: Int) -> String? {
+        guard let url = Bundle.main.url(forResource: "version", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        return lines.indices.contains(i) && !lines[i].isEmpty ? lines[i] : nil
     }
 }

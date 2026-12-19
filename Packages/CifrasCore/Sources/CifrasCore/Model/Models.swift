@@ -36,6 +36,8 @@ public struct Song: Sendable, Equatable, Identifiable {
     public var groupId: String?
     /// Pastas onde a música está (pode estar em várias e continua na biblioteca).
     public var folderIds: [String] = []
+    /// MP3 de ensaio copiado para dentro do app (nome do arquivo em `audio/`); só neste aparelho.
+    public var audioFile: String?
 
     public init(id: String = UUID().uuidString, title: String, artist: String = "", originalKey: String? = nil,
                 tuning: String? = nil, capo: Int = 0, content: SongContent = .empty,

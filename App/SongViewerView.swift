@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Leitor de cifra (4.4): tom, capo, graus, colunas, partes recolhidas, rolagem automática,
 /// modo palco e troca de música na fila (pasta ou repertório).
+struct ChordTarget: Identifiable { let id: String }
+
 struct SongViewerView: View {
     let route: ViewerRoute
 
@@ -13,6 +15,8 @@ struct SongViewerView: View {
     @AppStorage(Prefs.degrees) private var degrees = false
     @AppStorage(Prefs.lyricsOnly) private var lyricsOnly = false
     @AppStorage(Prefs.scrollLevel) private var scrollLevel = 8.0
+    @AppStorage(Prefs.pedalTurn) private var turnPercent = 85
+    @AppStorage(Prefs.chordStrip) private var chordStrip = false
 
     @State private var index: Int
     @State private var collapsed = Set<Int>()
@@ -22,6 +26,9 @@ struct SongViewerView: View {
     @State private var position = ScrollPosition(edge: .top)
     @State private var metrics = ScrollMetrics()
     @State private var editing: Song?
+    @State private var chordTarget: ChordTarget?
+    @State private var showMetronome = false
+    @State private var rehearsal = false
 
     struct ScrollMetrics: Equatable {
         var offset: CGFloat = 0
@@ -79,6 +86,8 @@ struct SongViewerView: View {
         .statusBarHidden(stage)
         .toolbar { if let song, !stage { toolbar(song) } }
         .sheet(item: $editing) { SongEditorView(original: $0) }
+        .sheet(item: $chordTarget) { ChordDiagramView(symbol: $0.id).presentationDetents([.medium]) }
+        .sheet(isPresented: $rehearsal) { if let song { RehearsalPanel(song: song) } }
         .onChange(of: running || stage) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; running = false }
     }
@@ -95,6 +104,7 @@ struct SongViewerView: View {
 
         return ScrollView([.vertical, .horizontal]) {
             VStack(alignment: .leading, spacing: 12) {
+                if chordStrip && !stage { chordStripView(content) }
                 if stage { stageHeader(song, display) } else {
                     if let note = item?.note, !note.isEmpty {
                         Text(note).font(.callout.bold()).padding(8).frame(maxWidth: .infinity, alignment: .leading)
@@ -126,7 +136,7 @@ struct SongViewerView: View {
         } action: { _, new in metrics = new }
         .simultaneousGesture(swipe)
         .overlay { if stage { stageTapZones } }
-        .background { keyboardPaging }
+        .pedalKeys(handlePedal)
         .overlay(alignment: .topLeading) {
             if stage { Button("Sair", systemImage: "xmark.circle.fill") { stage = false }
                 .buttonStyle(.borderedProminent).padding() }
@@ -137,6 +147,20 @@ struct SongViewerView: View {
             collapsed = Set(item?.collapsed ?? [])
             position.scrollTo(edge: .top)
             library.adjust(song.id) { $0.markPlayed(at: LibraryModel.nowMs) }
+        }
+    }
+
+    private func chordStripView(_ content: SongContent) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+                ForEach(SongChords.of(content), id: \.self) { c in
+                    Button { chordTarget = ChordTarget(id: c) } label: {
+                        Text(c).font(.callout.bold()).padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Palette.orange.opacity(0.15), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 
@@ -215,6 +239,11 @@ struct SongViewerView: View {
                     }
                 }
                 Divider().frame(height: 24)
+                Button("Metrônomo", systemImage: MetronomeEngine.shared.running ? "metronome.fill" : "metronome") { showMetronome = true }
+                    .popover(isPresented: $showMetronome) { MetronomePanel(song: song) }
+                Button("Ensaio", systemImage: "headphones.circle") { rehearsal = true }
+                Button("Faixa de acordes", systemImage: "guitars") { chordStrip.toggle() }
+                Divider().frame(height: 24)
                 Button("Diminuir fonte", systemImage: "textformat.size.smaller") { fontSize = max(12, fontSize - 2) }
                 Button("Aumentar fonte", systemImage: "textformat.size.larger") { fontSize = min(40, fontSize + 2) }
             }
@@ -281,20 +310,20 @@ struct SongViewerView: View {
         }
     }
 
-    /// Pedal de Bluetooth e teclado: setas, Page Up/Down e espaço viram a página.
-    private var keyboardPaging: some View {
-        Group {
-            Button("Próxima página") { page(1) }.keyboardShortcut(.pageDown, modifiers: [])
-            Button("Próxima página") { page(1) }.keyboardShortcut(.rightArrow, modifiers: [])
-            Button("Próxima página") { page(1) }.keyboardShortcut(.space, modifiers: [])
-            Button("Página anterior") { page(-1) }.keyboardShortcut(.pageUp, modifiers: [])
-            Button("Página anterior") { page(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+    /// Ação de um botão do pedal (Configurações → Pedal).
+    private func handlePedal(_ action: PedalAction) {
+        switch action {
+        case .nextPage: page(1)
+        case .prevPage: page(-1)
+        case .nextSong: go(1)
+        case .prevSong: go(-1)
+        case .toggleScroll: running.toggle()
+        case .toggleLinked, .none: break
         }
-        .opacity(0).allowsHitTesting(false)
     }
 
     private func page(_ direction: CGFloat) {
-        let y = min(max(metrics.offset + direction * metrics.viewport * 0.85, 0), metrics.maxOffset)
+        let y = min(max(metrics.offset + direction * metrics.viewport * CGFloat(turnPercent) / 100, 0), metrics.maxOffset)
         withAnimation { position.scrollTo(y: y) }
     }
 

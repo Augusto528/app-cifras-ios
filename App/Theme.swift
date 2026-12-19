@@ -56,4 +56,11 @@ enum Prefs {
     static let degrees = "degrees"
     static let lyricsOnly = "lyricsOnly"
     static let scrollLevel = "scrollLevel"
+    static let pedalKeys = "pedalKeys"
+    static let pedalHold = "pedalHold"
+    static let pedalTurn = "pedalTurn"
+    static let pedalDebounce = "pedalDebounce"
+    static let instrument = "instrument"
+    static let chordStrip = "chordStrip"
+    static let metronomeSound = "metronomeSound"
 }

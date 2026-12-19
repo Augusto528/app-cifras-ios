@@ -59,6 +59,8 @@ public enum BackupPlanner {
     public struct Merge: Sendable {
         public var library: LibraryData
         public var newScoreIds: [String]
+        /// Id da música no arquivo → id que ela tem na biblioteca (para levar os memos junto).
+        public var songIdMap: [String: String] = [:]
         public var addedSongs: Int
         public var replacedSongs: Int
     }
@@ -138,7 +140,7 @@ public enum BackupPlanner {
             // Restaurar o mesmo backup de novo não duplica o repertório.
             if let i = out.setlists.firstIndex(where: { $0.id == s.id }) { out.setlists[i] = s } else { out.setlists.append(s) }
         }
-        return Merge(library: out, newScoreIds: newScores.map(\.id), addedSongs: added, replacedSongs: replaced)
+        return Merge(library: out, newScoreIds: newScores.map(\.id), songIdMap: songIds, addedSongs: added, replacedSongs: replaced)
     }
 }
 
