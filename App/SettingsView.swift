@@ -63,6 +63,7 @@ struct SettingsView: View {
                     ColorPrefRow(title: "Sistema (acordes e o resto)", key: Prefs.colorSystem)
                 }
                 BackupSection()
+                AutoBackupSection()
                 Section("Sobre") {
                     LabeledContent("Versão", value: BuildInfo.description)
                 }

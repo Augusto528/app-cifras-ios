@@ -25,6 +25,7 @@ struct RootView: View {
             Tab("Repertórios", systemImage: "list.bullet.rectangle") { SetlistsScreen().tint(tint(colorSetlists)) }
             Tab("Acordes", systemImage: "guitars") { ChordDictionaryScreen().tint(tint(colorSystem)) }
         }
+        .fullScreenCover(isPresented: Binding(get: { StageSync.shared.role == .following }, set: { _ in })) { FollowStageView() }
         .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
         .onOpenURL(perform: open)
         .restoreFlow(importing: $unused, incoming: $restoreURL)

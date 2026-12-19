@@ -39,7 +39,7 @@ struct SongViewerView: View {
     @State private var inkColor = InkPalette.red
 
     enum SongSheet: Identifiable {
-        case versions, history, events, export
+        case versions, history, events, export, stage
         var id: Self { self }
     }
 
@@ -121,6 +121,7 @@ struct SongViewerView: View {
                 case .history: HistorySheet(song: song)
                 case .events: EventsSheet(songId: song.id)
                 case .export: exportSheet(song)
+                case .stage: StageSyncSheet()
                 }
             }
         }
@@ -200,6 +201,8 @@ struct SongViewerView: View {
             position.scrollTo(edge: .top)
             library.adjust(song.id) { $0.markPlayed(at: LibraryModel.nowMs) }
         }
+        .onChange(of: pulse(song)) { _, _ in StageSync.shared.publish(stageMessage(song)) }
+        .onAppear { StageSync.shared.publish(stageMessage(song)) }
     }
 
     private func chordStripView(_ content: SongContent) -> some View {
@@ -249,6 +252,9 @@ struct SongViewerView: View {
             if let sid = song.scoreId, library.data.score(sid) != nil {
                 Button("Partitura", systemImage: "doc.richtext") { scoreRoute = ViewerRoute(songIds: [QueueId.score(sid)]) }
             }
+            if StageSync.shared.role == .leading {
+                Button("Conduzindo o palco", systemImage: "wifi") { sheet = .stage }
+            }
             Button("Modo palco", systemImage: "rectangle.expand.vertical") { stage = true }
             Button("Favorita", systemImage: song.isFavorite ? "star.fill" : "star") {
                 library.adjust(song.id) { $0.isFavorite.toggle() }
@@ -266,6 +272,7 @@ struct SongViewerView: View {
                 Button("Histórico de edições", systemImage: "clock.arrow.circlepath") { sheet = .history }
                 Button("Em quais eventos foi tocada", systemImage: "calendar") { sheet = .events }
                 Button("Exportar PDF", systemImage: "arrow.down.doc") { sheet = .export }
+                Button("Palco sincronizado", systemImage: "wifi") { sheet = .stage }
                 Button("Voltar ao tom e capo salvos") { adjust(song, reset: true) }
             }
         }
@@ -362,6 +369,22 @@ struct SongViewerView: View {
             try? library.update { $0.chooseVersion(setlist: setlistId, item: route.itemIndexes[index], songId: id, now: LibraryModel.nowMs) }
         }
         swapped[index] = id
+    }
+
+    /// Muda quando algo que quem segue precisa ver muda: música, tom, capo e rolagem (de 1 em 1%).
+    private func pulse(_ song: Song) -> String {
+        let progress = metrics.maxOffset > 0 ? Int(metrics.offset / metrics.maxOffset * 100) : 0
+        return "\(song.id)|\(song.updatedAt)|\(steps(song))|\(capo(song))|\(progress)"
+    }
+
+    private func stageMessage(_ song: Song) -> StageMessage {
+        let display = KeyDisplay(originalKey: song.originalKey, content: song.content, capo: song.capo,
+                                 steps: steps(song), playCapo: capo(song), preference: preference)
+        return StageMessage(title: song.title, artist: song.artist, key: display.displayedKey,
+                            info: capo(song) > 0 ? "Capo \(capo(song))" : nil,
+                            content: display.shownContent(song.content, preference: preference, degrees: false),
+                            scroll: metrics.maxOffset > 0 ? Double(min(max(metrics.offset / metrics.maxOffset, 0), 1)) : 0,
+                            position: route.songIds.count > 1 ? queueLabel : nil)
     }
 
     private func exportSheet(_ song: Song) -> some View {

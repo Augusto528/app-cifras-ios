@@ -16,9 +16,11 @@ targets:
     dependencies:
       - package: CifrasCore
     scheme: {}
+    # Só o que o Xcode não aceita como INFOPLIST_KEY_* (listas); o resto vem das configurações abaixo.
     info:
       path: Config/Info.plist
       properties:
+        NSBonjourServices: ["_cifraspalco._tcp"]
         CFBundleDocumentTypes:
           - CFBundleTypeName: Arquivos da Cifras
             CFBundleTypeRole: Viewer
@@ -46,4 +48,5 @@ targets:
         INFOPLIST_KEY_UIBackgroundModes: audio
         INFOPLIST_KEY_NSCameraUsageDescription: "Para fotografar uma cifra e ler o texto dela."
         INFOPLIST_KEY_UIFileSharingEnabled: YES
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Para sincronizar o palco com outros aparelhos na mesma rede Wi-Fi."
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
