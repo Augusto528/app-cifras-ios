@@ -35,6 +35,9 @@ struct LibraryScreen: View {
     @State private var deleting: Set<String>?
     @State private var quick: Quick?
     @State private var error: String?
+    @AppStorage(Prefs.libraryPreview) private var previewOn = true
+    @State private var previewId: String?
+    @State private var width: CGFloat = 0
 
     enum Quick { case recent, mostPlayed }
 
@@ -59,6 +62,10 @@ struct LibraryScreen: View {
     private var summaries: [SongSummary] { library.data.songs.map(\.summary) }
     private var tree: FolderTree { FolderTree(library.data.folders) }
 
+    /// Tela larga (≥ 600 pt, como no Android) com a opção ligada: tocar mostra a prévia ao lado.
+    private var split: Bool { previewOn && width >= 600 }
+    private var previewed: Song? { split ? previewId.flatMap(library.song) : nil }
+
     private var visible: [SongSummary] {
         let members = folderId.map { library.data.folderLinks.songsIn($0) }
         return LibrarySearch.filter(LibrarySearch.inFolder(summaries, members: members, filters), filters)
@@ -68,6 +75,7 @@ struct LibraryScreen: View {
         NavigationStack {
             let list = visible
             let versions = LibrarySearch.versionCounts(summaries)
+            HStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     breadcrumb
@@ -87,6 +95,14 @@ struct LibraryScreen: View {
                 .padding(.horizontal)
                 .padding(.bottom, 90)
             }
+            .frame(width: previewed == nil ? nil : width * 0.46)
+            // Prévia lateral (4.2): lista 46%, cifra tocada 54%.
+            if let song = previewed {
+                Divider()
+                SongPreviewPane(song: song, onOpen: { open(song.id, in: [song.id]) }, onClose: { previewId = nil })
+            }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .searchable(text: $filters.query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Pesquisar por título, artista ou trecho da letra")
             .navigationTitle(selecting ? "\(selection.count) selecionada(s)" : (folderId.flatMap { tree[$0]?.name } ?? "Cifras"))
@@ -291,7 +307,7 @@ struct LibraryScreen: View {
     private func card(_ s: SongSummary, versions: Int?) -> some View {
         let folderColors = (library.song(s.id)?.folderIds ?? []).prefix(4)
             .compactMap { tree[$0] }.map { $0.color.map(Color.init(argb:)) ?? Palette.orange }
-        let selected = selection.contains(s.id)
+        let selected = selection.contains(s.id) || (!selecting && previewed?.id == s.id)
         return HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
@@ -321,6 +337,7 @@ struct LibraryScreen: View {
         .contentShape(RoundedRectangle(cornerRadius: 14))
         .onTapGesture {
             if selecting { if selected { selection.remove(s.id) } else { selection.insert(s.id) } }
+            else if split { previewId = s.id }
             else { open(s.id, in: [s.id]) }
         }
         .onLongPressGesture { selecting = true; selection.insert(s.id) }
@@ -451,6 +468,54 @@ struct LibraryScreen: View {
 
     private func run(_ action: () throws -> Void) {
         do { try action() } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// Prévia da cifra ao lado da lista, no tom e capo guardados na música, com "Abrir" e fechar.
+struct SongPreviewPane: View {
+    let song: Song
+    let onOpen: () -> Void
+    let onClose: () -> Void
+
+    @AppStorage(Prefs.fontSize) private var fontSize = 18.0
+    @AppStorage(Prefs.accidental) private var accidentalRaw = AccidentalPreference.auto.rawValue
+    @AppStorage(Prefs.degrees) private var degrees = false
+    @AppStorage(Prefs.lyricsOnly) private var lyricsOnly = false
+
+    var body: some View {
+        let preference = AccidentalPreference(rawValue: accidentalRaw) ?? .auto
+        let display = KeyDisplay(originalKey: song.originalKey, content: song.content, capo: song.capo,
+                                 steps: song.transposeSteps, playCapo: song.effectivePlayCapo, preference: preference)
+        var shown = display.shownContent(song.content, preference: preference, degrees: degrees)
+        if lyricsOnly { shown = shown.lyricsOnly }
+        let info = [display.displayedKey.map { "Tom: \($0)" }, song.effectivePlayCapo > 0 ? "Capo \(song.effectivePlayCapo)ª" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+
+        return VStack(spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(song.title).font(.title3.bold()).lineLimit(2)
+                    Text([song.artist.isEmpty ? "Artista não informado" : song.artist, info].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Abrir", systemImage: "book", action: onOpen).buttonStyle(.borderedProminent)
+                Button("Fechar prévia", systemImage: "xmark", action: onClose)
+                    .labelStyle(.iconOnly).buttonStyle(.bordered)
+            }
+            .padding()
+            Divider()
+            ScrollView([.vertical, .horizontal]) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !song.notes.isEmpty { Text(song.notes).italic().foregroundStyle(Palette.orange) }
+                    ChordSheetView(content: shown, fontSize: fontSize, columns: 1)
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .id(song.id)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

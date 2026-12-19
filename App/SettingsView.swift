@@ -17,6 +17,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.metronomeSound) private var metronomeSound = 0
     @AppStorage(Prefs.fontStyle) private var fontStyle = "mono"
     @AppStorage(Prefs.chordStyle) private var chordStyle = "color"
+    @AppStorage(Prefs.libraryPreview) private var libraryPreview = true
 
     var body: some View {
         NavigationStack {
@@ -32,6 +33,7 @@ struct SettingsView: View {
                     Picker("Fonte da cifra", selection: $fontStyle) {
                         Text("Monoespaçada").tag("mono"); Text("Proporcional").tag("prop")
                     }
+                    Toggle("Prévia na biblioteca", isOn: $libraryPreview)
                 }
                 Section("Rolagem e palco") {
                     Stepper("Velocidade padrão: \(Int(scrollLevel))", value: $scrollLevel, in: 1...20)
