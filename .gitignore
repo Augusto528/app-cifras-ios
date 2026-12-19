@@ -7,3 +7,4 @@ DerivedData/
 *.ipa
 Payload/
 .DS_Store
+Config/Info.plist

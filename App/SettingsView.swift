@@ -48,6 +48,7 @@ struct SettingsView: View {
                     Toggle("Faixa de acordes no topo da cifra", isOn: $chordStrip)
                 }
                 BackupSection()
+                AutoBackupSection()
                 Section("Sobre") {
                     LabeledContent("Versão", value: BuildInfo.description)
                 }

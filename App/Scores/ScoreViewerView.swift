@@ -94,12 +94,18 @@ struct ScoreViewerView: View {
             page = resume ? score.resumePage : 0
             halfPhase = 0
             library.adjustScore(scoreId) { $0.markPlayed(at: LibraryModel.nowMs) }
+            StageSync.shared.publish(stageMessage(score))
         }
         .task(id: renderKey(score)) { await render(score) }
         .onChange(of: page) { _, new in
+            StageSync.shared.publish(stageMessage(score))
             zoom = 1; pan = .zero; panStart = .zero
             if resume || queueLabel != nil { library.adjustScore(scoreId) { $0.lastPage = new } }
         }
+    }
+
+    private func stageMessage(_ score: Score) -> StageMessage {
+        StageMessage(title: score.title, artist: score.artist, scoreTitle: score.title, page: page, position: queueLabel)
     }
 
     private func renderKey(_ score: Score) -> String {
