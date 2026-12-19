@@ -31,6 +31,17 @@ struct SongViewerView: View {
     @State private var rehearsal = false
     @State private var scoreRoute: ViewerRoute?
     @State private var linkingScore: Song?
+    /// Versão escolhida para a posição da fila (a fila em si não muda).
+    @State private var swapped: [Int: String] = [:]
+    @State private var sheet: SongSheet?
+    @State private var inking = false
+    @State private var inkTool = InkToolKind.pen
+    @State private var inkColor = InkPalette.red
+
+    enum SongSheet: Identifiable {
+        case versions, history, events, export
+        var id: Self { self }
+    }
 
     struct ScrollMetrics: Equatable {
         var offset: CGFloat = 0
@@ -73,7 +84,7 @@ struct SongViewerView: View {
         }
     }
 
-    private var song: Song? { route.songIds.indices.contains(index) ? library.song(route.songIds[index]) : nil }
+    private var song: Song? { route.songIds.indices.contains(index) ? library.song(swapped[index] ?? route.songIds[index]) : nil }
 
     /// A entrada atual da fila é uma partitura (`score:<id>`).
     private var scoreEntry: String? { route.songIds.indices.contains(index) ? QueueId.scoreId(route.songIds[index]) : nil }
@@ -102,6 +113,17 @@ struct SongViewerView: View {
         .sheet(isPresented: $rehearsal) { if let song { RehearsalPanel(song: song) } }
         .sheet(item: $scoreRoute) { route in NavigationStack { SongViewerView(route: route) } }
         .sheet(item: $linkingScore) { ScorePickerSheet(song: $0) }
+        .sheet(item: $sheet) { which in
+            if let song {
+                switch which {
+                case .versions:
+                    VersionsSheet(songId: song.id, inSetlist: route.setlistId != nil) { pick(song, $0) }
+                case .history: HistorySheet(song: song)
+                case .events: EventsSheet(songId: song.id)
+                case .export: exportSheet(song)
+                }
+            }
+        }
         .onChange(of: running || stage) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; running = false }
     }
@@ -134,6 +156,10 @@ struct SongViewerView: View {
                     if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) }
                     saveCollapsed()
                 })
+                .overlay {
+                    SongInkLayer(strokes: song.ink.strokes(columns), unit: size, inking: inking, tool: inkTool,
+                                 color: inkColor) { setInk(song, $0) }
+                }
                 if index + 1 < route.songIds.count, let next = library.song(route.songIds[index + 1]) {
                     Divider()
                     Button { go(1) } label: { Label("A seguir: \(next.title)", systemImage: "forward.fill") }
@@ -143,6 +169,7 @@ struct SongViewerView: View {
             .padding(24)
         }
         .scrollPosition($position)
+        .scrollDisabled(inking)
         .onScrollGeometryChange(for: ScrollMetrics.self) { g in
             ScrollMetrics(offset: g.contentOffset.y,
                           maxOffset: max(g.contentSize.height - g.containerSize.height, 0),
@@ -155,7 +182,18 @@ struct SongViewerView: View {
             if stage { Button("Sair", systemImage: "xmark.circle.fill") { stage = false }
                 .buttonStyle(.borderedProminent).padding() }
         }
-        .safeAreaInset(edge: .bottom) { if !stage || controlsVisible { controls(song, display) } }
+        .safeAreaInset(edge: .bottom) {
+            if !stage || controlsVisible {
+                VStack(spacing: 0) {
+                    if inking {
+                        SongInkBar(tool: $inkTool, color: $inkColor, canUndo: !song.ink.strokes(columns).isEmpty,
+                                   onUndo: { setInk(song, Array(song.ink.strokes(columns).dropLast())) },
+                                   onClear: { setInk(song, []) }, onDone: { inking = false })
+                    }
+                    controls(song, display)
+                }
+            }
+        }
         .task(id: running) { await autoScroll(song) }
         .task(id: song.id) {
             collapsed = Set(item?.collapsed ?? [])
@@ -222,7 +260,12 @@ struct SongViewerView: View {
                 Picker("Colunas", selection: $columns) {
                     ForEach(1...3, id: \.self) { Text("\($0) coluna(s)").tag($0) }
                 }
+                Button("Anotar à mão", systemImage: "pencil.tip.crop.circle") { inking = true }
+                Button("Versões", systemImage: "square.on.square") { sheet = .versions }
                 Button("Ligar a uma partitura", systemImage: "link") { linkingScore = song }
+                Button("Histórico de edições", systemImage: "clock.arrow.circlepath") { sheet = .history }
+                Button("Em quais eventos foi tocada", systemImage: "calendar") { sheet = .events }
+                Button("Exportar PDF", systemImage: "arrow.down.doc") { sheet = .export }
                 Button("Voltar ao tom e capo salvos") { adjust(song, reset: true) }
             }
         }
@@ -305,6 +348,27 @@ struct SongViewerView: View {
         try? library.update { d in
             d.updateSetlist(id, now: LibraryModel.nowMs) { s in if s.items.indices.contains(i) { s.items[i].collapsed = list } }
         }
+    }
+
+    private func setInk(_ song: Song, _ strokes: [InkStroke]) {
+        let key = columns
+        library.adjust(song.id) { $0.ink = $0.ink.with(key, strokes) }
+    }
+
+    /// Escolheu uma versão: vale para esta posição; em repertório, o item passa a apontar para ela.
+    private func pick(_ current: Song, _ id: String) {
+        guard id != current.id else { return }
+        if let setlistId = route.setlistId, route.itemIndexes.indices.contains(index) {
+            try? library.update { $0.chooseVersion(setlist: setlistId, item: route.itemIndexes[index], songId: id, now: LibraryModel.nowMs) }
+        }
+        swapped[index] = id
+    }
+
+    private func exportSheet(_ song: Song) -> some View {
+        let display = KeyDisplay(originalKey: song.originalKey, content: song.content, capo: song.capo,
+                                 steps: steps(song), playCapo: capo(song), preference: preference)
+        return ExportSheet(title: song.title, artist: song.artist, info: info(song, display),
+                           shown: display.shownContent(song.content, preference: preference, degrees: false))
     }
 
     private var queueLabel: String {

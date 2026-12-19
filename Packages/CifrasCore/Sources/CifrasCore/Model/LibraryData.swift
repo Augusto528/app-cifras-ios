@@ -224,7 +224,7 @@ extension Song: Codable {
              transposeSteps, scrollSpeed, notes, bpm, durationSeconds, playCapo, folderIds, folderId,
              listenUrl, playCount, lastPlayedAt, versionGroup, versionName,
              // Só do iOS (o Android ignora):
-             lastOpenedAt, scoreId, groupId, audioFile
+             lastOpenedAt, scoreId, groupId, audioFile, ink
     }
 
     public init(from decoder: Decoder) throws {
@@ -254,6 +254,7 @@ extension Song: Codable {
         scoreId = try c.decodeIfPresent(String.self, forKey: .scoreId)
         groupId = try c.decodeIfPresent(String.self, forKey: .groupId)
         audioFile = try c.decodeIfPresent(String.self, forKey: .audioFile)
+        ink = try c.decodeIfPresent(SongInk.self, forKey: .ink) ?? SongInk()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -284,6 +285,7 @@ extension Song: Codable {
         try c.encodeIfPresent(scoreId, forKey: .scoreId)
         try c.encodeIfPresent(groupId, forKey: .groupId)
         try c.encodeIfPresent(audioFile, forKey: .audioFile)
+        if !ink.isEmpty { try c.encode(ink, forKey: .ink) }
     }
 }
 
