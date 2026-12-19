@@ -45,7 +45,12 @@ struct WebImportView: View {
 
 @MainActor
 final class WebHolder {
-    let view = WKWebView(frame: .zero)
+    let view: WKWebView = {
+        let config = WKWebViewConfiguration()
+        // Página completa, como no computador: a versão de celular pode mostrar só um pedaço da cifra.
+        config.defaultWebpagePreferences.preferredContentMode = .desktop
+        return WKWebView(frame: .zero, configuration: config)
+    }()
 }
 
 private struct WebRepresentable: UIViewRepresentable {
