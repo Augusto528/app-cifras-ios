@@ -167,6 +167,17 @@ public struct SetlistGroups: Sendable, Equatable {
         }
     }
 
+    /// Os que ainda podem receber músicas: de hoje em diante, por data, e depois os sem data.
+    public static func active(_ setlists: [Setlist], today: Int64) -> [Setlist] {
+        let g = of(setlists, today: today)
+        return g.upcoming + g.undated
+    }
+
+    /// "Faltam 9 dias"; nulo para hoje, amanhã (a data já diz) e dias que passaram.
+    public static func countdown(_ day: Int64, today: Int64) -> String? {
+        day - today >= 2 ? "Faltam \(day - today) dias" : nil
+    }
+
     /// "1h 05min", "45 min"; nulo quando nenhuma música tem duração.
     public static func duration(_ totalSeconds: Int) -> String? {
         if totalSeconds <= 0 { return nil }

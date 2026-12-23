@@ -17,6 +17,8 @@ public struct LibraryData: Sendable, Equatable, Codable {
     public var scores: [Score] = []
     public var folders: [Folder] = []
     public var groups: [LibraryGroup] = []
+    /// Ensaios avulsos; os de um repertório ficam em `SetlistData.rehearsals`.
+    public var rehearsals: [Rehearsal] = []
 
     public init(songs: [Song] = [], setlists: [SetlistData] = [], scores: [Score] = [],
                 folders: [Folder] = [], groups: [LibraryGroup] = []) {
@@ -30,7 +32,7 @@ public struct LibraryData: Sendable, Equatable, Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case format, formatVersion, exportedAt, appVersion, songs, setlists, scores, folders, groups
+        case format, formatVersion, exportedAt, appVersion, songs, setlists, scores, folders, groups, rehearsals
     }
 
     public init(from decoder: Decoder) throws {
@@ -45,6 +47,7 @@ public struct LibraryData: Sendable, Equatable, Codable {
         scores = try c.get(.scores, [])
         folders = try c.get(.folders, [])
         groups = try c.get(.groups, [])
+        rehearsals = try c.get(.rehearsals, [])
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -58,6 +61,7 @@ public struct LibraryData: Sendable, Equatable, Codable {
         try c.encode(scores, forKey: .scores)
         try c.encode(folders, forKey: .folders)
         try c.encode(groups, forKey: .groups)
+        try c.encode(rehearsals, forKey: .rehearsals)
     }
 
     public static func decode(_ data: Data) throws -> LibraryData {
@@ -128,6 +132,8 @@ public struct SetlistData: Sendable, Equatable, Identifiable, Codable {
     /// Dia do evento (dias desde 1970-01-01); nulo = sem data.
     public var eventDate: Int64?
     public var items: [SetlistItem]
+    /// Ensaios deste repertório (somem com ele).
+    public var rehearsals: [Rehearsal] = []
 
     public init(id: String = UUID().uuidString, name: String, createdAt: Int64 = 0, updatedAt: Int64 = 0,
                 eventDate: Int64? = nil, items: [SetlistItem] = []) {
@@ -135,21 +141,21 @@ public struct SetlistData: Sendable, Equatable, Identifiable, Codable {
         self.eventDate = eventDate; self.items = items
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, createdAt, updatedAt, eventDate, songIds, items, itemKeys }
+    enum CodingKeys: String, CodingKey { case id, name, createdAt, updatedAt, eventDate, songIds, items, itemKeys, rehearsals }
 
     struct ItemKeys: Codable {
         var transposeSteps: Int?
         var playCapo: Int?
         var note: String?
         var color: Int64?
-        /// No Android é texto ("1,3"); aceita também lista de números.
-        var collapsed: String?
+        /// Lista de números, como o Android lê; aceita também o texto ("1,3") que versões antigas deste app gravavam.
+        var collapsed: [Int]?
 
         enum CodingKeys: String, CodingKey { case transposeSteps, playCapo, note, color, collapsed }
 
         init(_ item: SetlistItem) {
             transposeSteps = item.transposeSteps; playCapo = item.playCapo; note = item.note; color = item.color
-            collapsed = item.collapsed.isEmpty ? nil : item.collapsed.map(String.init).joined(separator: ",")
+            collapsed = item.collapsed.isEmpty ? nil : item.collapsed
         }
 
         init(from decoder: Decoder) throws {
@@ -159,13 +165,11 @@ public struct SetlistData: Sendable, Equatable, Identifiable, Codable {
             note = try c.decodeIfPresent(String.self, forKey: .note)
             color = try c.decodeIfPresent(Int64.self, forKey: .color)
             if let list = try? c.decodeIfPresent([Int].self, forKey: .collapsed) {
-                collapsed = list.map(String.init).joined(separator: ",")
+                collapsed = list
             } else {
-                collapsed = try c.decodeIfPresent(String.self, forKey: .collapsed)
+                collapsed = SectionFolding.decode(try c.decodeIfPresent(String.self, forKey: .collapsed)).sorted()
             }
         }
-
-        var collapsedList: [Int] { (collapsed ?? "").split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) } }
     }
 
     public init(from decoder: Decoder) throws {
@@ -175,6 +179,7 @@ public struct SetlistData: Sendable, Equatable, Identifiable, Codable {
         createdAt = try c.get(.createdAt, 0)
         updatedAt = try c.get(.updatedAt, 0)
         eventDate = try c.decodeIfPresent(Int64.self, forKey: .eventDate)
+        rehearsals = try c.get(.rehearsals, [])
         let codes = try c.get(.items, [String]())
         if codes.isEmpty {
             items = try c.get(.songIds, [String]()).map { SetlistItem(.song($0)) }
@@ -184,7 +189,7 @@ public struct SetlistData: Sendable, Equatable, Identifiable, Codable {
                 guard var item = SetlistItem(code: code) else { return nil }
                 if i < keys.count, let k = keys[i] {
                     item.transposeSteps = k.transposeSteps; item.playCapo = k.playCapo; item.note = k.note
-                    item.color = k.color; item.collapsed = k.collapsedList
+                    item.color = k.color; item.collapsed = k.collapsed ?? []
                 }
                 return item
             }
@@ -201,6 +206,7 @@ public struct SetlistData: Sendable, Equatable, Identifiable, Codable {
         try c.encode(items.compactMap { if case .song(let id) = $0.kind { id } else { nil } }, forKey: .songIds)
         try c.encode(items.map(\.code), forKey: .items)
         try c.encode(items.map { $0.hasKeys ? ItemKeys($0) : nil }, forKey: .itemKeys)
+        try c.encode(rehearsals, forKey: .rehearsals)
     }
 }
 

@@ -140,6 +140,9 @@ public enum BackupPlanner {
             // Restaurar o mesmo backup de novo não duplica o repertório.
             if let i = out.setlists.firstIndex(where: { $0.id == s.id }) { out.setlists[i] = s } else { out.setlists.append(s) }
         }
+        // Ensaios avulsos: o mesmo ensaio não duplica; vale o do arquivo.
+        let restored = Set(backup.rehearsals.map(\.id))
+        out.rehearsals = out.rehearsals.filter { !restored.contains($0.id) } + backup.rehearsals
         return Merge(library: out, newScoreIds: newScores.map(\.id), songIdMap: songIds, addedSongs: added, replacedSongs: replaced)
     }
 }

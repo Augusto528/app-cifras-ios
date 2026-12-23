@@ -128,7 +128,7 @@ extension String {
 
 /// Conteúdo pronto para o PDF: cada linha com o seu tipo e o tamanho da fonte monoespaçada.
 public enum ExportLayout {
-    public enum Kind: Sendable, Equatable { case title, subtitle, label, chords, lyric, tab, comment, blank }
+    public enum Kind: Sendable, Equatable { case title, subtitle, label, chords, lyric, tab, comment, blank, index }
     public struct Row: Sendable, Equatable { public var text: String; public var kind: Kind }
 
     public static let pageWidth = 595.0, pageHeight = 842.0, margin = 42.0

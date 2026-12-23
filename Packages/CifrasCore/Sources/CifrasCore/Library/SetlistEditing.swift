@@ -87,6 +87,7 @@ extension LibraryData {
         copy.id = newId
         copy.name += " (cópia)"
         copy.createdAt = now; copy.updatedAt = now
+        copy.rehearsals = []
         setlists.append(copy)
     }
 

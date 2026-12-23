@@ -121,9 +121,9 @@ import Testing
         var b = Self.song("b", "B"); b.groupId = "velho"
         let c = Self.song("c", "C")
         let groups = [LibraryGroup(id: "g1", name: "Natal"), LibraryGroup(id: "g2", name: "Louvor", position: 1)]
-        let sections = LibrarySearch.sections([a, b, c], groups: groups)
-        #expect(sections.map { $0.group?.id } == ["g2", nil])
-        #expect(sections[1].songs.map(\.id) == ["b", "c"])
+        let sections = LibrarySearch.grouped([a, b, c], groups: groups, groupOf: \.groupId)
+        #expect(sections.map { $0.0?.id } == ["g2", nil])
+        #expect(sections[1].1.map(\.id) == ["b", "c"])
     }
 
     @Test func keysAndArtists() {
