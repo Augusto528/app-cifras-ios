@@ -67,7 +67,7 @@ jobs:
           TAG="v$VERSION-$STAGE"
           BRANCH="${{ github.head_ref || github.ref_name }}"
           NOTES="Cifras $VERSION ($STAGE), compilação ${{ github.run_number }}, branch $BRANCH, commit ${GITHUB_SHA::7}."
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then FLAGS="--latest"; else FLAGS="--prerelease"; fi
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then FLAGS="--prerelease=false --latest"; else FLAGS="--prerelease"; fi
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" $FLAGS --title "Cifras $VERSION ($STAGE)" --notes "$NOTES"
           gh release upload "$TAG" "$NAME.ipa" --clobber
           gh release edit "$TAG" $FLAGS --notes "$NOTES"
