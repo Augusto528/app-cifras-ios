@@ -13,7 +13,7 @@ struct ViewerRoute: Hashable, Identifiable {
 
 struct SongIds: Identifiable { let ids: [String]; var id: String { ids.joined(separator: ",") } }
 
-/// Biblioteca ("Cifras", 4.2): busca, filtros, pastas, separadores, versões e seleção múltipla.
+/// Biblioteca ("Cifras", 4.2): busca, filtros, pastas, categorias, versões e seleção múltipla.
 struct LibraryScreen: View {
     @Environment(LibraryModel.self) private var library
 
@@ -33,13 +33,13 @@ struct LibraryScreen: View {
     @State private var folderPrompt: FolderPrompt?
     @State private var folderName = ""
     @State private var deleting: Set<String>?
-    @State private var quick: Quick?
+    @State private var showCalendar = false
+    @State private var openSetlist: String?
+    @State private var addingToFolder = false
     @State private var error: String?
     @AppStorage(Prefs.libraryPreview) private var previewOn = true
     @State private var previewId: String?
     @State private var width: CGFloat = 0
-
-    enum Quick { case recent, mostPlayed }
 
     struct FolderPrompt: Identifiable {
         let id = UUID()
@@ -59,16 +59,24 @@ struct LibraryScreen: View {
 
     private var deleteTitle: String { "Excluir \(deleting?.count ?? 0) música(s)?" }
 
-    private var summaries: [SongSummary] { library.data.songs.map(\.summary) }
+    private var summaries: [SongSummary] { library.summaries }
     private var tree: FolderTree { FolderTree(library.data.folders) }
 
     /// Tela larga (≥ 600 pt, como no Android) com a opção ligada: tocar mostra a prévia ao lado.
     private var split: Bool { previewOn && width >= 600 }
     private var previewed: Song? { split ? previewId.flatMap(library.song) : nil }
 
-    private var visible: [SongSummary] {
+    /// Início sem pesquisa: é onde aparecem as pílulas rápidas e as abas de categoria.
+    private var atHome: Bool { folderId == nil && !filters.query.isNotBlankUI }
+
+    /// Músicas da tela, antes da aba de categoria.
+    private var listed: [SongSummary] {
         let members = folderId.map { library.data.folderLinks.songsIn($0) }
         return LibrarySearch.filter(LibrarySearch.inFolder(summaries, members: members, filters), filters)
+    }
+
+    private var visible: [SongSummary] {
+        atHome ? LibrarySearch.inGroup(listed, tab: library.category, groups: library.data.groups, groupOf: \.groupId) : listed
     }
 
     var body: some View {
@@ -78,23 +86,18 @@ struct LibraryScreen: View {
             HStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    breadcrumb
-                    upcomingPill
+                    if atHome { upcomingPills }
                     quickRow
-                    if list.isEmpty {
-                        empty
-                    } else if filters.query.isNotBlankUI || filters.isActive || library.data.groups.isEmpty {
-                        grid(list, versions: versions)
-                    } else {
-                        ForEach(Array(LibrarySearch.sections(list, groups: library.data.groups).enumerated()), id: \.offset) { _, section in
-                            groupHeader(section.group)
-                            if section.group?.collapsed != true { grid(section.songs, versions: versions) }
-                        }
+                    if !filters.query.isNotBlankUI {
+                        FolderStrip(folderId: $folderId) { library.data.folderLinks.songsIn($0.id).count + tree.children($0.id).count }
                     }
+                    if atHome { CategoryTabs(groupIds: listed.map(\.groupId)) }
+                    if list.isEmpty { empty } else { grid(list, versions: versions) }
                 }
                 .padding(.horizontal)
-                .padding(.bottom, 90)
+                .padding(.bottom, 100)
             }
+            .overlay(alignment: .bottomTrailing) { if !selecting { plusMenu } }
             .frame(width: previewed == nil ? nil : width * 0.46)
             // Prévia lateral (4.2): lista 46%, cifra tocada 54%.
             if let song = previewed {
@@ -107,17 +110,18 @@ struct LibraryScreen: View {
                         prompt: "Pesquisar por título, artista ou trecho da letra")
             .navigationTitle(selecting ? "\(selection.count) selecionada(s)" : (folderId.flatMap { tree[$0]?.name } ?? "Cifras"))
             .toolbar { toolbar }
-            .safeAreaInset(edge: .bottom) { folderBar }
             .navigationDestination(item: $route) { SongViewerView(route: $0) }
+            .navigationDestination(item: $openSetlist) { SetlistDetailView(setlistId: $0) }
+            .homeDestinations(calendar: $showCalendar, settings: $showSettings)
+            .sheet(isPresented: $addingToFolder) { if let folderId { ItemPickerSheet(target: .folder(folderId)) } }
             .sheet(item: $editing) { SongEditorView(original: $0) }
             .sheet(isPresented: $creating) { SongEditorView(original: nil, folderId: folderId) }
             .sheet(item: Binding(get: { addToSetlist.map { SongIds(ids: $0) } }, set: { addToSetlist = $0?.ids })) { target in
                 AddToSetlistSheet(ids: target.ids) { selecting = false; selection = [] }
             }
             .sheet(isPresented: $importing) { ImportView(folderId: folderId) }
-            .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $showStage) { StageSyncSheet() }
-            .sheet(isPresented: $showGroups) { GroupsView() }
+            .sheet(isPresented: $showGroups) { CategoriesView() }
             .alert(folderPrompt?.renaming == nil ? "Nova pasta" : "Renomear pasta", isPresented: folderPromptShown, presenting: folderPrompt) { prompt in
                 TextField("Nome", text: $folderName)
                 Button("Salvar") { saveFolder(prompt) }
@@ -147,18 +151,6 @@ struct LibraryScreen: View {
             }
         } else {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("Filtrar", systemImage: filters.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
-                    showFilters = true
-                }
-                .popover(isPresented: $showFilters) { filterPanel }
-                Button("Palco sincronizado", systemImage: StageSync.shared.role == .leading ? "wifi.circle.fill" : "wifi") { showStage = true }
-                Button("Configurações", systemImage: "gearshape") { showSettings = true }
-                Menu("Adicionar", systemImage: "plus") {
-                    Button("Adicionar música", systemImage: "music.note") { creating = true }
-                    Button("Importar música", systemImage: "square.and.arrow.down") { importing = true }
-                    Button("Nova pasta", systemImage: "folder.badge.plus") { promptFolder(renaming: nil) }
-                    Button("Separadores", systemImage: "rectangle.3.group") { showGroups = true }
-                }
                 if let folderId {
                     Button("Tocar a pasta", systemImage: "play.fill") {
                         let ids = visible.map(\.id)
@@ -168,12 +160,25 @@ struct LibraryScreen: View {
                         Button("Renomear") { promptFolder(renaming: folderId) }
                         Button("Nova subpasta") { promptFolder(renaming: nil, parent: folderId) }
                         Button("Excluir pasta", role: .destructive) {
+                            let parent = tree[folderId]?.parentId
                             run { try library.update { $0.deleteFolder(folderId) } }
-                            self.folderId = tree[folderId]?.parentId
+                            self.folderId = parent
                         }
                     }
                 }
+                Button("Palco sincronizado", systemImage: StageSync.shared.role == .leading ? "wifi.circle.fill" : "wifi") { showStage = true }
+                HomeButtons(calendar: $showCalendar, settings: $showSettings)
             }
+        }
+    }
+
+    private var plusMenu: some View {
+        PlusMenu {
+            if folderId != nil { Button("Adicionar da biblioteca", systemImage: "text.badge.plus") { addingToFolder = true } }
+            Button("Adicionar música", systemImage: "music.note") { creating = true }
+            Button("Importar música", systemImage: "square.and.arrow.down") { importing = true }
+            Button("Nova pasta", systemImage: "folder.badge.plus") { promptFolder(renaming: nil) }
+            Button("Categorias", systemImage: "tag") { showGroups = true }
         }
     }
 
@@ -185,108 +190,55 @@ struct LibraryScreen: View {
             }
         }
         Button("Adicionar ao repertório") { addToSetlist = visible.map(\.id).filter(selection.contains) }
-        Menu("Separador") {
-            ForEach(library.data.groups) { g in
-                Button(g.name) { run { try library.update { $0.setGroup(selection, groupId: g.id) } } }
-            }
-            Button("Nenhum") { run { try library.update { $0.setGroup(selection, groupId: nil) } } }
-        }
+        CategoryMenu { id in run { try library.update { $0.setGroup(selection, groupId: id) } } }
         if let folderId {
             Button("Tirar desta pasta") { run { try library.update { $0.removeSongs(selection, fromFolder: folderId) } } }
         }
         Button("Excluir", role: .destructive) { deleting = selection }
     }
 
-    private var breadcrumb: some View {
-        let path = tree.path(folderId)
-        return HStack(spacing: 6) {
-            Button("Início") { folderId = nil }
-            ForEach(path) { f in
-                Text("›").foregroundStyle(.secondary)
-                Button(f.name) { folderId = f.id }
+    /// Repertórios de hoje até daqui a 3 dias: tocar abre, ▶ toca em sequência.
+    @ViewBuilder private var upcomingPills: some View {
+        let next = LibrarySearch.upcomingEvents(library.data.setlists.map { $0.summary(in: library.data) }, today: EpochDay.today)
+        if !next.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(next) { s in
+                        HStack(spacing: 12) {
+                            Button { openSetlist = s.id } label: {
+                                HStack(spacing: 12) {
+                                    Text(EpochDay.short(s.eventDate ?? 0)).font(.subheadline.monospacedDigit())
+                                    Text(s.name).font(.subheadline.bold()).lineLimit(1).frame(maxWidth: .infinity)
+                                    Text("\(s.songCount)").font(.subheadline.monospacedDigit())
+                                }
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Button("Tocar \(s.name)", systemImage: "play.fill") {
+                                let q = library.data.playQueue(setlist: s.id)
+                                if !q.songIds.isEmpty { route = ViewerRoute(songIds: q.songIds, setlistId: s.id, itemIndexes: q.itemIndexes) }
+                            }
+                            .labelStyle(.iconOnly)
+                        }
+                        .padding(.horizontal, 16).frame(width: 340)
+                        .foregroundStyle(.onAreaContainer)
+                        .background(.areaContainer, in: Capsule())
+                    }
+                }
             }
-            Spacer()
-        }
-        .font(.subheadline)
-        .opacity(path.isEmpty ? 0.6 : 1)
-    }
-
-    /// Eventos de hoje até daqui a 3 dias: toque para tocar o repertório.
-    @ViewBuilder private var upcomingPill: some View {
-        let today = EpochDay.today
-        let upcoming = LibrarySearch.upcomingEvents(library.data.setlists.map { $0.summary(in: library.data) }, today: today)
-        if let next = upcoming.first, let day = next.eventDate {
-            Button {
-                let q = library.data.playQueue(setlist: next.id)
-                if !q.songIds.isEmpty { route = ViewerRoute(songIds: q.songIds, setlistId: next.id, itemIndexes: q.itemIndexes) }
-            } label: {
-                Label("\(next.name) · \(day == today ? "hoje" : day == today + 1 ? "amanhã" : "em \(day - today) dias")",
-                      systemImage: "calendar.badge.clock")
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Palette.orange.opacity(0.18), in: Capsule())
-            }
-            .buttonStyle(.plain)
         }
     }
 
     private var quickRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                chip("Recentes", "clock", .recent)
-                chip("Mais tocadas", "flame", .mostPlayed)
-                if filters.isActive {
-                    Text("\(visible.count) de \(summaries.count)").font(.caption).foregroundStyle(.secondary)
-                }
+        QuickRow(recent: LibrarySearch.recent(summaries).map { .init(id: $0.id, title: $0.title, detail: $0.originalKey) },
+                 mostPlayed: LibrarySearch.mostPlayed(summaries).map { .init(id: $0.id, title: $0.title, detail: "\($0.playCount)×") },
+                 showItems: atHome, open: { open($0, in: [$0]) }) {
+            if filters.isActive { Text("\(visible.count) de \(summaries.count)").font(.caption).foregroundStyle(.secondary) }
+            Button("Filtros", systemImage: filters.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
+                showFilters = true
             }
-            if let quick {
-                let songs = quick == .recent ? LibrarySearch.recent(summaries) : LibrarySearch.mostPlayed(summaries)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(songs) { s in
-                            Button { open(s.id, in: songs.map(\.id)) } label: {
-                                Text(s.title + (quick == .mostPlayed ? " · \(s.playCount)×" : s.originalKey.map { " · \($0)" } ?? ""))
-                                    .padding(.horizontal, 12).padding(.vertical, 6)
-                                    .background(.thinMaterial, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        if songs.isEmpty { Text("Nada por aqui ainda.").foregroundStyle(.secondary) }
-                    }
-                }
-            }
+            .popover(isPresented: $showFilters) { filterPanel }
         }
-    }
-
-    private func chip(_ title: String, _ icon: String, _ kind: Quick) -> some View {
-        Button { quick = quick == kind ? nil : kind } label: {
-            Label(title, systemImage: icon)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(quick == kind ? Palette.orange.opacity(0.2) : Color.secondary.opacity(0.12), in: Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func groupHeader(_ group: LibraryGroup?) -> some View {
-        Group {
-            if let group {
-                Button {
-                    run { try library.update { d in
-                        if let i = d.groups.firstIndex(where: { $0.id == group.id }) { d.groups[i].collapsed.toggle() }
-                    } }
-                } label: {
-                    HStack {
-                        Image(systemName: group.collapsed ? "chevron.right" : "chevron.down")
-                        Text(group.name).bold()
-                        Spacer()
-                    }
-                    .foregroundStyle(Palette.orange)
-                }
-                .buttonStyle(.plain)
-            } else {
-                Divider().frame(width: 40)
-            }
-        }
-        .padding(.top, 8)
     }
 
     private var empty: some View {
@@ -307,34 +259,30 @@ struct LibraryScreen: View {
     private func card(_ s: SongSummary, versions: Int?) -> some View {
         let folderColors = (library.song(s.id)?.folderIds ?? []).prefix(4)
             .compactMap { tree[$0] }.map { $0.color.map(Color.init(argb:)) ?? Palette.orange }
-        let selected = selection.contains(s.id) || (!selecting && previewed?.id == s.id)
-        return HStack(alignment: .top) {
+        let selected = selection.contains(s.id)
+        return HStack(spacing: 12) {
+            KeyBadge(text: s.originalKey ?? "–", muted: s.originalKey == nil)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
-                    Text(s.title).font(.headline).lineLimit(2)
+                Text(s.title).font(.headline).lineLimit(2)
+                HStack(spacing: 6) {
                     ForEach(Array(folderColors.enumerated()), id: \.offset) { _, c in Circle().fill(c).frame(width: 8, height: 8) }
-                }
-                Text(s.artist.isEmpty ? "Artista não informado" : s.artist).font(.subheadline).foregroundStyle(.secondary)
-                HStack(spacing: 8) {
-                    if let versions { Text("\(versions) versões").font(.caption).padding(.horizontal, 6).background(.thinMaterial, in: Capsule()) }
+                    if !s.artist.isEmpty { Text(s.artist).font(.subheadline).lineLimit(1) }
+                    if let versions { Text("\(versions) versões").font(.caption).padding(.horizontal, 6).background(.quaternary, in: Capsule()) }
                     else if let name = s.versionName { Text(name).font(.caption) }
-                    if let bpm = s.bpm { Text("♩ \(bpm)").font(.caption).foregroundStyle(.secondary) }
                 }
+                .foregroundStyle(.secondary)
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 6) {
-                HStack {
-                    Button { toggleFavorite(s) } label: { Image(systemName: s.isFavorite ? "star.fill" : "star").foregroundStyle(s.isFavorite ? .yellow : .secondary) }
-                        .buttonStyle(.plain)
-                    cardMenu(s)
-                }
-                if let key = s.originalKey { Text(key).font(.callout.bold()).padding(.horizontal, 10).padding(.vertical, 2).background(Palette.orange.opacity(0.15), in: Capsule()) }
+            Spacer(minLength: 0)
+            if let bpm = s.bpm { Text("♩ \(bpm)").font(.caption).foregroundStyle(.secondary) }
+            if s.isFavorite {
+                Button("Tirar dos favoritos", systemImage: "star.fill") { toggleFavorite(s) }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Palette.favorite)
             }
+            cardMenu(s)
         }
         .padding(12)
-        .background(selected ? Palette.orange.opacity(0.18) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected ? Palette.orange : .clear, lineWidth: 2))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .frame(minHeight: 68)
+        .cardBackground(highlighted: selected || (!selecting && previewed?.id == s.id))
         .onTapGesture {
             if selecting { if selected { selection.remove(s.id) } else { selection.insert(s.id) } }
             else if split { previewId = s.id }
@@ -346,16 +294,14 @@ struct LibraryScreen: View {
     private func cardMenu(_ s: SongSummary) -> some View {
         Menu {
             Button("Editar", systemImage: "pencil") { editing = library.song(s.id) }
+            if !s.isFavorite { Button("Adicionar aos favoritos", systemImage: "star") { toggleFavorite(s) } }
             Menu("Adicionar à pasta", systemImage: "folder") {
                 ForEach(tree.flattened()) { f in
                     Button(f.name) { run { try library.update { $0.addSongs([s.id], toFolder: f.id) } } }
                 }
             }
             Button("Adicionar ao repertório", systemImage: "list.bullet.rectangle") { addToSetlist = [s.id] }
-            Menu("Separador na tela inicial", systemImage: "rectangle.3.group") {
-                ForEach(library.data.groups) { g in Button(g.name) { run { try library.update { $0.setGroup([s.id], groupId: g.id) } } } }
-                Button("Nenhum") { run { try library.update { $0.setGroup([s.id], groupId: nil) } } }
-            }
+            CategoryMenu { id in run { try library.update { $0.setGroup([s.id], groupId: id) } } }
             if let folderId {
                 Button("Tirar desta pasta", systemImage: "folder.badge.minus") {
                     run { try library.update { $0.removeSongs([s.id], fromFolder: folderId) } }
@@ -363,8 +309,9 @@ struct LibraryScreen: View {
             }
             Button("Excluir", systemImage: "trash", role: .destructive) { deleting = [s.id] }
         } label: {
-            Image(systemName: "ellipsis").padding(6).contentShape(Rectangle())
+            Image(systemName: "ellipsis").frame(width: 36, height: 44).contentShape(Rectangle())
         }
+        .accessibilityLabel("Opções de \(s.title)")
     }
 
     private var filterPanel: some View {
@@ -400,41 +347,6 @@ struct LibraryScreen: View {
             }
         }
         .frame(width: 380, height: 560)
-    }
-
-    private var folderBar: some View {
-        let folders = tree.children(folderId)
-        return Group {
-            if !folders.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(folders) { f in
-                            Button { folderId = f.id } label: {
-                                HStack(spacing: 6) {
-                                    Circle().fill(f.color.map(Color.init(argb:)) ?? Palette.orange).frame(width: 10, height: 10)
-                                    Text(f.name)
-                                }
-                                .padding(.horizontal, 14).frame(height: 40)
-                                .background(.regularMaterial, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button("Renomear") { promptFolder(renaming: f.id) }
-                                ColorPicker("Cor", selection: Binding(
-                                    get: { f.color.map(Color.init(argb:)) ?? Palette.orange },
-                                    set: { c in run { try library.update { d in
-                                        if let i = d.folders.firstIndex(where: { $0.id == f.id }) { d.folders[i].color = c.argb }
-                                    } } }))
-                                Button("Excluir pasta", role: .destructive) { run { try library.update { $0.deleteFolder(f.id) } } }
-                            }
-                        }
-                    }
-                    .padding(.horizontal)
-                }
-                .padding(.vertical, 8)
-                .background(.bar)
-            }
-        }
     }
 
     // MARK: Ações
@@ -495,7 +407,7 @@ struct SongPreviewPane: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(song.title).font(.title3.bold()).lineLimit(2)
-                    Text([song.artist.isEmpty ? "Artista não informado" : song.artist, info].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text([song.artist, info].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -507,7 +419,7 @@ struct SongPreviewPane: View {
             Divider()
             ScrollView([.vertical, .horizontal]) {
                 VStack(alignment: .leading, spacing: 12) {
-                    if !song.notes.isEmpty { Text(song.notes).italic().foregroundStyle(Palette.orange) }
+                    if !song.notes.isEmpty { Text(song.notes).italic().foregroundStyle(.area) }
                     ChordSheetView(content: shown, fontSize: fontSize, columns: 1)
                 }
                 .padding(24)
@@ -516,84 +428,5 @@ struct SongPreviewPane: View {
             .id(song.id)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Separadores da tela inicial: criar, renomear, reordenar e apagar.
-struct GroupsView: View {
-    @Environment(LibraryModel.self) private var library
-    @Environment(\.dismiss) private var dismiss
-    @State private var newName = ""
-
-    private var sorted: [LibraryGroup] { library.data.groups.sorted { $0.position < $1.position } }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                existing
-                creator
-            }
-            .navigationTitle("Separadores")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Pronto") { dismiss() } }
-                ToolbarItem(placement: .cancellationAction) { EditButton() }
-            }
-        }
-    }
-
-    private var existing: some View {
-        Section {
-            ForEach(sorted) { g in
-                TextField("Nome", text: nameBinding(g))
-            }
-            .onDelete(perform: remove)
-            .onMove(perform: move)
-        } footer: {
-            Text("As músicas continuam na biblioteca ao apagar um separador.")
-        }
-    }
-
-    private var creator: some View {
-        Section("Novo separador") {
-            HStack {
-                TextField("Ex.: Louvor, Natal", text: $newName)
-                Button("Criar", action: create)
-            }
-        }
-    }
-
-    private func nameBinding(_ g: LibraryGroup) -> Binding<String> {
-        Binding(
-            get: { g.name },
-            set: { value in
-                try? library.update { d in
-                    if let i = d.groups.firstIndex(where: { $0.id == g.id }) { d.groups[i].name = value }
-                }
-            }
-        )
-    }
-
-    private func remove(_ offsets: IndexSet) {
-        let ids = offsets.map { sorted[$0].id }
-        try? library.update { d in for id in ids { d.deleteGroup(id) } }
-    }
-
-    private func move(_ from: IndexSet, _ to: Int) {
-        var list = sorted
-        list.move(fromOffsets: from, toOffset: to)
-        try? library.update { d in
-            for (position, g) in list.enumerated() {
-                if let j = d.groups.firstIndex(where: { $0.id == g.id }) { d.groups[j].position = position }
-            }
-        }
-    }
-
-    private func create() {
-        let name = newName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-        try? library.update { d in
-            d.groups.append(LibraryGroup(id: UUID().uuidString, name: name, position: d.groups.count))
-        }
-        newName = ""
     }
 }

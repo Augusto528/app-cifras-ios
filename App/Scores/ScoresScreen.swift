@@ -2,7 +2,7 @@ import CifrasCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Biblioteca de partituras (4.3): cartões de PDF com miniatura, busca, favoritas, pastas e separadores.
+/// Biblioteca de partituras (4.3): capas com a primeira página, busca, favoritas, pastas e categorias.
 struct ScoresScreen: View {
     @Environment(LibraryModel.self) private var library
 
@@ -15,13 +15,23 @@ struct ScoresScreen: View {
     @State private var deleting: Score?
     @State private var addToSetlist: [String]?
     @State private var error: String?
+    @State private var showCalendar = false
+    @State private var showSettings = false
+    @State private var showCategories = false
 
     private var tree: FolderTree { FolderTree(library.data.folders) }
     private var errorShown: Binding<Bool> { Binding(get: { error != nil }, set: { if !$0 { error = nil } }) }
     private var renamingShown: Binding<Bool> { Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }) }
     private var deletingShown: Binding<Bool> { Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }) }
 
+    private var atHome: Bool { folderId == nil && !filters.query.isNotBlankUI }
+
     private var visible: [Score] {
+        atHome ? LibrarySearch.inGroup(listed, tab: library.category, groups: library.data.groups, groupOf: \.groupId) : listed
+    }
+
+    /// Partituras da tela, antes da aba de categoria.
+    private var listed: [Score] {
         var scores = library.data.scores
         if filters.query.isNotBlankUI {
             let q = TextNormalizer.normalize(filters.query)
@@ -37,11 +47,23 @@ struct ScoresScreen: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    folderBar
-                    if library.data.scores.isEmpty { empty } else { sections }
+                    quickRow
+                    if !filters.query.isNotBlankUI {
+                        FolderStrip(folderId: $folderId) { library.data.folderLinks.scoresIn($0.id).count + tree.children($0.id).count }
+                    }
+                    if atHome { CategoryTabs(groupIds: listed.map(\.groupId)) }
+                    if library.data.scores.isEmpty { empty } else { covers }
                 }
-                .padding()
+                .padding(.horizontal).padding(.bottom, 100)
             }
+            .overlay(alignment: .bottomTrailing) {
+                PlusMenu {
+                    Button("Importar partitura (PDF)", systemImage: "doc.badge.plus") { importing = true }
+                    Button("Categorias", systemImage: "tag") { showCategories = true }
+                }
+            }
+            .homeDestinations(calendar: $showCalendar, settings: $showSettings)
+            .sheet(isPresented: $showCategories) { CategoriesView() }
             .navigationTitle("Partituras")
             .searchable(text: $filters.query, prompt: "Pesquisar partituras")
             .toolbar { toolbar }
@@ -70,7 +92,13 @@ struct ScoresScreen: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
+        ToolbarItemGroup(placement: .primaryAction) { HomeButtons(calendar: $showCalendar, settings: $showSettings) }
+    }
+
+    private var quickRow: some View {
+        QuickRow(recent: LibrarySearch.recentScores(library.data.scores).map { .init(id: $0.id, title: $0.title, detail: nil) },
+                 mostPlayed: LibrarySearch.mostPlayedScores(library.data.scores).map { .init(id: $0.id, title: $0.title, detail: "\($0.playCount)×") },
+                 showItems: atHome, open: { route = ViewerRoute(songIds: [QueueId.score($0)]) }) {
             Menu("Filtros", systemImage: filters.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
                 Toggle("Só favoritas", isOn: $filters.favoritesOnly)
                 Toggle("Nunca tocadas", isOn: $filters.neverPlayed)
@@ -79,7 +107,6 @@ struct ScoresScreen: View {
                     Text("Recentes").tag(LibrarySort.recent); Text("Mais tocadas").tag(LibrarySort.mostPlayed)
                 }
             }
-            Button("Importar PDF", systemImage: "plus") { importing = true }
         }
     }
 
@@ -93,47 +120,49 @@ struct ScoresScreen: View {
         }
     }
 
-    @ViewBuilder private var sections: some View {
+    @ViewBuilder private var covers: some View {
         let scores = visible
         if scores.isEmpty {
             Text("Nada encontrado.").foregroundStyle(.secondary)
         } else {
-            ForEach(Array(LibrarySearch.grouped(scores, groups: library.data.groups, groupOf: \.groupId).enumerated()), id: \.offset) { _, section in
-                if let g = section.0 { Text(g.name).font(.title3.bold()).foregroundStyle(Palette.orange) }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], spacing: 12) {
-                    ForEach(section.1) { card($0) }
-                }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12, alignment: .top)], spacing: 12) {
+                ForEach(scores) { cover($0) }
             }
         }
     }
 
-    private func card(_ s: Score) -> some View {
-        HStack(spacing: 12) {
-            ScoreThumbnail(score: s).frame(width: 44, height: 58)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(s.title).font(.headline).lineLimit(2)
-                if !s.artist.isEmpty { Text(s.artist).font(.subheadline).foregroundStyle(.secondary) }
-                Text("\(s.pageCount) página\(s.pageCount == 1 ? "" : "s")" + (s.ink.isEmpty ? "" : " · com anotações"))
-                    .font(.caption).foregroundStyle(.secondary)
+    private func cover(_ s: Score) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScoreCover(score: s)
+                .overlay(alignment: .topTrailing) {
+                    if s.isFavorite {
+                        Button("Tirar dos favoritos", systemImage: "star.fill") { library.adjustScore(s.id) { $0.isFavorite = false } }
+                            .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Palette.favorite)
+                            .padding(8).background(.regularMaterial, in: Circle()).padding(6)
+                    }
+                }
+            HStack(alignment: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(s.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Text([s.artist, s.pageCount == 1 ? "1 página" : "\(s.pageCount) páginas", s.ink.isEmpty ? "" : "com anotações"]
+                        .filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                menu(s)
             }
-            Spacer()
-            Button { library.adjustScore(s.id) { $0.isFavorite.toggle() } } label: {
-                Image(systemName: s.isFavorite ? "star.fill" : "star").foregroundStyle(s.isFavorite ? .yellow : .secondary)
-            }
-            .buttonStyle(.plain)
-            Button { addToSetlist = [QueueId.score(s.id)] } label: { Image(systemName: "list.bullet.rectangle") }
-                .buttonStyle(.plain)
-            menu(s)
+            .padding(.leading, 12).padding(.vertical, 8)
         }
-        .padding(12)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .cardBackground()
+        .clipShape(RoundedRectangle(cornerRadius: 16))
         .onTapGesture { route = ViewerRoute(songIds: [QueueId.score(s.id)]) }
     }
 
     private func menu(_ s: Score) -> some View {
         Menu {
+            Button("Adicionar a um repertório", systemImage: "list.bullet.rectangle") { addToSetlist = [QueueId.score(s.id)] }
             Button("Renomear", systemImage: "pencil") { newTitle = s.title; renaming = s }
+            if !s.isFavorite { Button("Adicionar aos favoritos", systemImage: "star") { library.adjustScore(s.id) { $0.isFavorite = true } } }
             Menu("Adicionar à pasta", systemImage: "folder") {
                 ForEach(tree.flattened()) { f in
                     Button(f.name) { run { try library.update { $0.addScores([s.id], toFolder: f.id) } } }
@@ -144,42 +173,12 @@ struct ScoresScreen: View {
                     run { try library.update { $0.removeScores([s.id], fromFolder: folderId) } }
                 }
             }
-            Menu("Separador", systemImage: "rectangle.3.group") {
-                ForEach(library.data.groups) { g in Button(g.name) { run { try library.update { $0.setScoreGroup([s.id], groupId: g.id) } } } }
-                Button("Nenhum") { run { try library.update { $0.setScoreGroup([s.id], groupId: nil) } } }
-            }
+            CategoryMenu { id in run { try library.update { $0.setScoreGroup([s.id], groupId: id) } } }
             Button("Excluir", systemImage: "trash", role: .destructive) { deleting = s }
         } label: {
-            Image(systemName: "ellipsis").padding(6).contentShape(Rectangle())
+            Image(systemName: "ellipsis").frame(width: 36, height: 36).contentShape(Rectangle())
         }
-    }
-
-    private var folderBar: some View {
-        let folders = tree.children(folderId)
-        return Group {
-            if folderId != nil || !folders.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        if let current = folderId {
-                            Button { folderId = tree[current]?.parentId } label: { Label("Voltar", systemImage: "chevron.left") }
-                                .buttonStyle(.bordered)
-                            Text(tree[current]?.name ?? "").font(.headline)
-                        }
-                        ForEach(folders) { f in
-                            Button { folderId = f.id } label: {
-                                HStack(spacing: 6) {
-                                    Circle().fill(f.color.map(Color.init(argb:)) ?? Palette.orange).frame(width: 10, height: 10)
-                                    Text(f.name)
-                                }
-                                .padding(.horizontal, 14).frame(height: 40)
-                                .background(.regularMaterial, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-        }
+        .accessibilityLabel("Opções de \(s.title)")
     }
 
     private func importAll(_ urls: [URL]) {
@@ -204,20 +203,22 @@ struct ScoresScreen: View {
     }
 }
 
-/// Miniatura da primeira página.
-struct ScoreThumbnail: View {
+/// Capa: a primeira página, cortada a partir do topo.
+struct ScoreCover: View {
     let score: Score
     @Environment(LibraryModel.self) private var library
     @State private var image: UIImage?
 
     var body: some View {
-        Group {
-            if let image { Image(uiImage: image).resizable().scaledToFit() } else {
-                Image(systemName: "doc.richtext").foregroundStyle(.secondary)
+        Color.white.aspectRatio(0.85, contentMode: .fit)
+            .overlay(alignment: .top) {
+                if let image { Image(uiImage: image).resizable().scaledToFill() } else {
+                    Image(systemName: "doc.richtext").font(.largeTitle).foregroundStyle(.gray).frame(maxHeight: .infinity)
+                }
             }
-        }
-        .background(Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 4))
-        .task(id: score.id) { image = await ScoreImages.thumbnail(library.pdfURL(score.id), id: score.id) }
+            .clipped()
+            .contentShape(Rectangle())
+            .task(id: score.id) { image = await ScoreImages.thumbnail(library.pdfURL(score.id), id: score.id) }
     }
 }
 
@@ -248,7 +249,7 @@ struct ScorePickerSheet: View {
                                 if !s.artist.isEmpty { Text(s.artist).font(.subheadline).foregroundStyle(.secondary) }
                             }
                             Spacer()
-                            if song.scoreId == s.id { Image(systemName: "checkmark").foregroundStyle(Palette.orange) }
+                            if song.scoreId == s.id { Image(systemName: "checkmark").foregroundStyle(.area) }
                         }
                     }
                     .buttonStyle(.plain)

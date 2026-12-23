@@ -33,7 +33,7 @@ public enum SongSite: Sendable, CaseIterable {
 }
 
 /// Um endereço reconhecido: o site, a página a carregar e o que dá para saber só pelo link.
-public struct SongLink: Sendable, Equatable {
+public struct SongLink: Sendable, Hashable {
     public let url: String
     public let site: SongSite
     public let title: String

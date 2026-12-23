@@ -15,9 +15,11 @@ struct ChordSheetView: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage(Prefs.fontStyle) private var fontStyle = "mono"
     @AppStorage(Prefs.chordColor) private var chordPref = ""
+    /// Sem cor escolhida, os acordes usam a cor das cifras.
+    @AppStorage(Prefs.colorSongs) private var songsPref = ""
     @AppStorage(Prefs.chordStyle) private var chordStyle = "color"
 
-    private var color: Color { chordColor ?? Color(pref: chordPref) ?? Palette.orange }
+    private var color: Color { chordColor ?? Color(pref: chordPref) ?? AreaStyle.color(.accent, Color(pref: songsPref) ?? Palette.orange, dark: scheme == .dark) }
     private var proportional: Bool { fontStyle == "prop" }
 
     /// Acorde colorido, com fundo marcado se for o estilo escolhido.

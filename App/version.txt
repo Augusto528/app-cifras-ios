@@ -1,2 +1,2 @@
-1.1.0
-previa-lateral
+1.2.0
+novidades-android

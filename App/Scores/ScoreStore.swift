@@ -66,7 +66,7 @@ enum ScoreImages {
         if let hit = thumbs.object(forKey: id as NSString) { return hit }
         let image = await Task.detached(priority: .utility) { () -> UIBox in
             guard let page = PDFDocument(url: url)?.page(at: 0) else { return UIBox(nil) }
-            return UIBox(page.thumbnail(of: CGSize(width: 180, height: 240), for: .cropBox))
+            return UIBox(page.thumbnail(of: CGSize(width: 480, height: 480 * page.bounds(for: .cropBox).height / max(page.bounds(for: .cropBox).width, 1)), for: .cropBox))
         }.value.image
         if let image { thumbs.setObject(image, forKey: id as NSString) }
         return image
