@@ -17,12 +17,6 @@ public struct LibraryFilters: Sendable, Equatable {
     public var isActive: Bool { query.isNotBlank || favoritesOnly || artist != nil || key != nil || chord != nil || neverPlayed }
 }
 
-/// Um separador da tela inicial com as músicas dele; `group` nulo = músicas sem separador.
-public struct GroupSection: Sendable, Equatable {
-    public var group: LibraryGroup?
-    public var songs: [SongSummary]
-}
-
 public enum LibrarySearch {
     /// Músicas da tela. No início (`members` nulo) aparecem todas (só versões principais); dentro de
     /// uma pasta, só as dela. Com algo digitado na pesquisa, procura na biblioteca inteira.
@@ -135,13 +129,17 @@ public enum LibrarySearch {
         return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
     }
 
-    /// Músicas divididas pelos separadores, na ordem deles; as sem separador vão no fim.
-    public static func sections(_ songs: [SongSummary], groups: [LibraryGroup]) -> [GroupSection] {
-        grouped(songs, groups: groups, groupOf: \.groupId).map { GroupSection(group: $0.0, songs: $0.1) }
+    /// Aba "Sem categoria" (as outras abas usam o id da categoria).
+    public static let noGroup = "sem-categoria"
+
+    /// Itens da categoria `tab` (`noGroup` = os sem categoria); aba nula ou sem itens mostra todos.
+    public static func inGroup<T>(_ items: [T], tab: String?, groups: [LibraryGroup], groupOf: (T) -> String?) -> [T] {
+        guard let tab else { return items }
+        return grouped(items, groups: groups, groupOf: groupOf).first { ($0.0?.id ?? noGroup) == tab }?.1 ?? items
     }
 
-    /// Separa itens pelos separadores, na ordem deles. Separador sem itens não aparece; itens sem
-    /// separador (ou de um que não existe mais) vão no fim, com grupo nulo.
+    /// Divide itens (cifras ou partituras) pelas categorias, na ordem delas. Categoria sem itens não
+    /// aparece; itens sem categoria (ou de uma que não existe mais) vão no fim, com grupo nulo.
     public static func grouped<T>(_ items: [T], groups: [LibraryGroup], groupOf: (T) -> String?) -> [(LibraryGroup?, [T])] {
         if groups.isEmpty { return [(nil, items)] }
         let ids = Set(groups.map(\.id))
@@ -150,7 +148,7 @@ public enum LibrarySearch {
         for item in items {
             if let g = groupOf(item), ids.contains(g) { byGroup[g, default: []].append(item) } else { rest.append(item) }
         }
-        var out: [(LibraryGroup?, [T])] = groups.compactMap { g in byGroup[g.id].map { (g, $0) } }
+        var out: [(LibraryGroup?, [T])] = groups.sorted { $0.position < $1.position }.compactMap { g in byGroup[g.id].map { (g, $0) } }
         if !rest.isEmpty { out.append((nil, rest)) }
         return out
     }

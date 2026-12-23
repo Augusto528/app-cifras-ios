@@ -5,10 +5,21 @@ import Observation
 /// A biblioteca do app: lê e grava `library.json` na pasta Documentos (visível no app Arquivos).
 @Observable @MainActor
 final class LibraryModel {
-    private(set) var data = LibraryData()
+    private(set) var data = LibraryData() { didSet { cachedSummaries = nil } }
+    @ObservationIgnored private var cachedSummaries: [SongSummary]?
+    /// Resumos para listas e pesquisa, refeitos só quando a biblioteca muda.
+    var summaries: [SongSummary] {
+        let songs = data.songs
+        if let cachedSummaries { return cachedSummaries }
+        let new = songs.map(\.summary)
+        cachedSummaries = new
+        return new
+    }
     /// Se a biblioteca salva não abriu, nada é gravado por cima dela.
     private(set) var loadError: String?
     let files: LibraryFiles
+    /// Aba de categoria escolhida; a mesma em Cifras e Partituras (nula = Todas).
+    var category: String?
     /// Edições anteriores das cifras (20 por música); fica só neste aparelho, fora do backup, como no Android.
     private(set) var history: [SongHistoryEntry] = []
     private var historyURL: URL { files.root.appendingPathComponent("history.json") }

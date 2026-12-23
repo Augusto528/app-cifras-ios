@@ -25,7 +25,7 @@ struct VersionsSheet: View {
                             Text(v.originalKey.map { "Tom \($0)" } ?? "Sem tom").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if v.id == songId { Image(systemName: "checkmark").foregroundStyle(Palette.orange) }
+                        if v.id == songId { Image(systemName: "checkmark").foregroundStyle(.area) }
                         Menu {
                             Button("Renomear", systemImage: "pencil") { name = v.versionName ?? ""; naming = NameTarget(renaming: v.id) }
                             if v.versionGroup != nil {
@@ -145,15 +145,20 @@ struct EventsSheet: View {
     }
 }
 
-/// "Exportar PDF": cifra ou só a letra, no tom que está na tela; compartilhar ou salvar em Arquivos.
+/// "Exportar PDF" de uma cifra ou de um repertório: cifra ou só a letra, com ou sem as partituras.
 struct ExportSheet: View {
-    let title: String
-    let artist: String
-    let info: String
-    let shown: SongContent
+    let fileName: String
+    let hasScores: Bool
+    /// Conteúdo do PDF: (só letra, incluir partituras).
+    let parts: @Sendable (Bool, Bool) -> [ExportPart]
+    @Environment(LibraryModel.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var lyricsOnly = false
+    @State private var includeScores = true
     @State private var url: URL?
+    @State private var error: String?
+
+    private struct Options: Equatable { let lyrics: Bool, scores: Bool }
 
     var body: some View {
         NavigationStack {
@@ -162,49 +167,109 @@ struct ExportSheet: View {
                     Text("Cifra").tag(false); Text("Só letra").tag(true)
                 }
                 .pickerStyle(.segmented)
+                if hasScores { Toggle("Incluir partituras (PDF)", isOn: $includeScores) }
                 if let url {
                     ShareLink(item: url) { Label("Compartilhar ou salvar em Arquivos", systemImage: "square.and.arrow.up") }
+                } else if let error {
+                    Text(error).foregroundStyle(.red)
                 } else {
                     ProgressView()
                 }
             }
             .navigationTitle("Exportar PDF")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } } }
-            .task(id: lyricsOnly) { url = make() }
+            .task(id: Options(lyrics: lyricsOnly, scores: includeScores)) { await make() }
         }
         .presentationDetents([.medium])
     }
 
-    private func make() -> URL? {
-        let rows = ExportLayout.rows(title: title, artist: artist, info: info, shown: shown, lyricsOnly: lyricsOnly)
-        let safe = title.replacingOccurrences(of: "/", with: "-")
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let file = dir.appendingPathComponent("\(safe)\(lyricsOnly ? " (letra)" : "").pdf")
-        do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try SongPDF.render(rows).write(to: file)
-            return file
-        } catch { return nil }
+    private func make() async {
+        url = nil; error = nil
+        let lyrics = lyricsOnly, scores = hasScores && includeScores, parts = parts, files = library.files
+        let safe = fileName.replacingOccurrences(of: "/", with: "-")
+        let result = await Task.detached { () -> Result<URL, Error> in
+            Result {
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let file = dir.appendingPathComponent("\(safe)\(lyrics ? " (letra)" : "").pdf")
+                try SongPDF.render(parts(lyrics, scores), lyricsOnly: lyrics, pdf: files.pdfURL).write(to: file)
+                return file
+            }
+        }.value
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .success(let file): url = file
+        case .failure(let e): error = "Não foi possível gerar o PDF: \(e.localizedDescription)"
+        }
     }
 }
 
-/// Desenha as linhas em páginas A4 (595×842 pt, margem de 42 pt); acordes em azul.
+/// Desenha em páginas A4 (595×842 pt, margem de 42 pt); acordes em azul, número da página no rodapé.
 enum SongPDF {
-    static func render(_ rows: [ExportLayout.Row]) -> Data {
-        let w = ExportLayout.pageWidth, h = ExportLayout.pageHeight, m = ExportLayout.margin
-        let size = ExportLayout.fontSize(for: rows)
+    private static let w = ExportLayout.pageWidth, h = ExportLayout.pageHeight, m = ExportLayout.margin
+
+    static func render(_ parts: [ExportPart], lyricsOnly: Bool, pdf: (String) -> URL) -> Data {
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: w, height: h))
         return renderer.pdfData { ctx in
-            var y = m
-            ctx.beginPage()
-            for row in rows {
-                let (font, color, gap) = style(row.kind, size)
-                let lineHeight = font.lineHeight + gap
-                if y + lineHeight > h - m { ctx.beginPage(); y = m }
-                (row.text as NSString).draw(at: CGPoint(x: m, y: y), withAttributes: [.font: font, .foregroundColor: color])
-                y += lineHeight
+            var y = 0.0, number = 0, afterText = false
+            func newPage() {
+                ctx.beginPage()
+                number += 1
+                y = m
+                let text = "\(number)" as NSString
+                let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 9), .foregroundColor: UIColor.gray]
+                text.draw(at: CGPoint(x: (w - text.size(withAttributes: attributes).width) / 2, y: h - 26), withAttributes: attributes)
+            }
+            for (i, part) in parts.enumerated() {
+                switch part {
+                case .rows(let rows):
+                    // "Só letra": 13 pt, e a música seguinte continua na mesma página quando cabe inteira.
+                    let size = lyricsOnly ? 13 : ExportLayout.fontSize(for: rows)
+                    let lines = rows.map { line($0, size, lyricsOnly: lyricsOnly) }
+                    let total = lines.reduce(0) { $0 + $1.height }
+                    if lyricsOnly, afterText, i > 1, y + 24 + total <= h - m { y += 24 } else { newPage() }
+                    for l in lines {
+                        if y + l.height > h - m { newPage() }
+                        l.text.draw(with: CGRect(x: m, y: y, width: l.width, height: l.height), options: .usesLineFragmentOrigin, context: nil)
+                        y += l.height
+                    }
+                    afterText = true
+                case .score(let id):
+                    guard let doc = CGPDFDocument(pdf(id) as CFURL) else { continue }
+                    for p in 1...max(doc.numberOfPages, 1) {
+                        guard let page = doc.page(at: p) else { continue }
+                        newPage()
+                        draw(page, in: CGRect(x: 0, y: 0, width: w, height: h - 32), ctx.cgContext)
+                    }
+                    afterText = false
+                }
             }
         }
+    }
+
+    /// A página original (em vetor), centralizada e ajustada à folha.
+    private static func draw(_ page: CGPDFPage, in area: CGRect, _ cg: CGContext) {
+        cg.saveGState()
+        cg.translateBy(x: 0, y: area.maxY)
+        cg.scaleBy(x: 1, y: -1)
+        let rect = CGRect(origin: .zero, size: area.size)
+        // shortcut: página menor que A4 fica no tamanho original, sem ampliar; ampliar se alguém sentir falta.
+        cg.concatenate(page.getDrawingTransform(.cropBox, rect: rect, rotate: 0, preserveAspectRatio: true))
+        cg.clip(to: page.getBoxRect(.cropBox))
+        cg.drawPDFPage(page)
+        cg.restoreGState()
+    }
+
+    private static func line(_ row: ExportLayout.Row, _ size: Double, lyricsOnly: Bool) -> (text: NSAttributedString, width: Double, height: Double) {
+        var (font, color, gap) = style(row.kind, size)
+        if lyricsOnly, row.kind == .lyric { font = .systemFont(ofSize: size) }
+        // Espaço no fim: linha vazia também precisa ter altura.
+        let text = NSAttributedString(string: row.text.isEmpty ? " " : row.text, attributes: [.font: font, .foregroundColor: color])
+        // Acordes e tablatura não quebram: a quebra tiraria o acorde de cima da sílaba.
+        let wraps = lyricsOnly || [.title, .subtitle, .label, .comment, .index].contains(row.kind)
+        let height = wraps ? text.boundingRect(with: CGSize(width: w - 2 * m, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, context: nil).height
+                           : font.lineHeight
+        return (text, wraps ? w - 2 * m : 10_000, ceil(height) + gap)
     }
 
     private static func style(_ kind: ExportLayout.Kind, _ size: Double) -> (UIFont, UIColor, CGFloat) {
@@ -216,6 +281,7 @@ enum SongPDF {
         case .chords: return (mono(.bold), UIColor(red: 21 / 255, green: 101 / 255, blue: 192 / 255, alpha: 1), 0)
         case .lyric, .tab: return (mono(.regular), .black, 1)
         case .comment: return (.italicSystemFont(ofSize: size), .darkGray, 1)
+        case .index: return (.systemFont(ofSize: 12), .black, 4)
         case .blank: return (mono(.regular), .black, 0)
         }
     }

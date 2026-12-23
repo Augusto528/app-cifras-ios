@@ -145,10 +145,10 @@ struct SongViewerView: View {
                 if stage { stageHeader(song, display) } else {
                     if let note = item?.note, !note.isEmpty {
                         Text(note).font(.callout.bold()).padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Palette.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                            .background(AreaStyle(role: .accent).opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
                     }
                     if !song.notes.isEmpty {
-                        Text(song.notes).italic().foregroundStyle(Palette.orange)
+                        Text(song.notes).italic().foregroundStyle(.area)
                     }
                     Text(info(song, display)).font(.callout).foregroundStyle(.secondary)
                 }
@@ -211,7 +211,7 @@ struct SongViewerView: View {
                 ForEach(SongChords.of(content), id: \.self) { c in
                     Button { chordTarget = ChordTarget(id: c) } label: {
                         Text(c).font(.callout.bold()).padding(.horizontal, 10).padding(.vertical, 4)
-                            .background(Palette.orange.opacity(0.15), in: Capsule())
+                            .background(AreaStyle(role: .accent).opacity(0.15), in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -223,7 +223,7 @@ struct SongViewerView: View {
         VStack(alignment: .leading) {
             Text(song.title).font(.title.bold())
             Text(song.artist).foregroundStyle(.secondary)
-            Text(info(song, d)).font(.title3.bold()).foregroundStyle(Palette.orange)
+            Text(info(song, d)).font(.title3.bold()).foregroundStyle(.area)
         }
     }
 
@@ -390,8 +390,13 @@ struct SongViewerView: View {
     private func exportSheet(_ song: Song) -> some View {
         let display = KeyDisplay(originalKey: song.originalKey, content: song.content, capo: song.capo,
                                  steps: steps(song), playCapo: capo(song), preference: preference)
-        return ExportSheet(title: song.title, artist: song.artist, info: info(song, display),
-                           shown: display.shownContent(song.content, preference: preference, degrees: false))
+        let info = info(song, display), preference = preference
+        let score = song.scoreId.flatMap(library.data.score)?.id
+        return ExportSheet(fileName: song.title, hasScores: score != nil) { lyrics, scores in
+            [.rows(ExportLayout.rows(title: song.title, artist: song.artist, info: info,
+                                     shown: display.shownContent(song.content, preference: preference, degrees: false), lyricsOnly: lyrics))]
+                + (scores ? [score].compactMap { $0 }.map(ExportPart.score) : [])
+        }
     }
 
     private var queueLabel: String {

@@ -13,6 +13,7 @@ struct RootView: View {
     @State private var importText: IncomingText?
     @State private var notice: String?
     @State private var unused = false
+    @State private var landscape = false
 
     struct IncomingText: Identifiable { let id = UUID(); let text: String }
 
@@ -20,11 +21,15 @@ struct RootView: View {
 
     var body: some View {
         TabView {
-            Tab("Cifras", systemImage: "music.note.list") { LibraryScreen().tint(tint(colorSongs)) }
-            Tab("Partituras", systemImage: "doc.richtext") { ScoresScreen().tint(tint(colorScores)) }
-            Tab("Repertórios", systemImage: "list.bullet.rectangle") { SetlistsScreen().tint(tint(colorSetlists)) }
-            Tab("Acordes", systemImage: "guitars") { ChordDictionaryScreen().tint(tint(colorSystem)) }
+            Tab("Cifras", systemImage: "music.note.list") { LibraryScreen().area(tint(colorSongs)) }
+            Tab("Partituras", systemImage: "doc.richtext") { ScoresScreen().area(tint(colorScores)) }
+            Tab("Repertórios", systemImage: "list.bullet.rectangle") { SetlistsScreen().area(tint(colorSetlists)) }
+            Tab("Acordes", systemImage: "guitars") { ChordDictionaryScreen().area(tint(colorSystem)) }
         }
+        // iPad deitado: menu lateral. Em pé e no iPhone, a barra de abas.
+        .tabViewStyle(.sidebarAdaptable)
+        .defaultAdaptableTabBarPlacement(landscape ? .sidebar : .tabBar)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 840 && $0.size.width > $0.size.height } action: { landscape = $0 }
         .fullScreenCover(isPresented: Binding(get: { StageSync.shared.role == .following }, set: { _ in })) { FollowStageView() }
         .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
         .onOpenURL(perform: open)

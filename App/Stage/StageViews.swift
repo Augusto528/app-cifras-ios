@@ -68,7 +68,7 @@ struct FollowStageView: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing) {
-                    if let key = sync.received?.key { Text(key).font(.largeTitle.bold()).foregroundStyle(Palette.orange) }
+                    if let key = sync.received?.key { Text(key).font(.largeTitle.bold()).foregroundStyle(.area) }
                     if let info = sync.received?.info { Text(info).font(.callout) }
                 }
                 Button("Parar de seguir", systemImage: "xmark.circle.fill") { sync.stop() }
