@@ -4,6 +4,11 @@ import SwiftUI
 /// Cores do app Android (seção 9 do contexto).
 enum Palette {
     static let orange = Color(hex: 0xE8590C)
+    /// Estrela de favorita.
+    static let favorite = Color(uiColor: UIColor { UIColor(Color(hex: $0.userInterfaceStyle == .dark ? 0xFFC24B : 0xB7791F)) })
+    /// Padrões do calendário: tocadas e ensaios.
+    static let event = Color(hex: 0x1E6FD9)
+    static let rehearsal = Color(hex: 0x2E8B57)
 
     /// Cor do rótulo de cada tipo de seção (claro / escuro).
     static func section(_ type: SectionType, dark: Bool) -> Color {
@@ -79,5 +84,7 @@ enum Prefs {
     static let colorScores = "colorScores"
     static let colorSetlists = "colorSetlists"
     static let colorSystem = "colorSystem"
+    static let colorEvents = "colorEvents"
+    static let colorRehearsals = "colorRehearsals"
     static let libraryPreview = "libraryPreview"
 }

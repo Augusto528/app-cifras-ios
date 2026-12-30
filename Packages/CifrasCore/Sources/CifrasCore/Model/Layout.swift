@@ -25,11 +25,11 @@ public enum SheetColumns {
         for section in content.sections {
             let w = weight(section)
             let room = target - filled
-            if w <= room + target * 0.15 || result.count == columns {
-                // Cabe inteira, ou passa pouco do alvo: fica nesta coluna.
+            if w <= room + target * 0.15 || result.count == columns || (section.lines.isEmpty && result[result.count - 1].isEmpty) {
+                // Cabe inteira, passa pouco do alvo ou é só a etiqueta (parte recolhida): fica nesta coluna.
                 result[result.count - 1].append(section)
                 filled += w
-            } else if w <= target {
+            } else if w <= target || section.lines.isEmpty {
                 // Caberia numa coluna nova: começa a próxima.
                 newColumn()
                 result[result.count - 1].append(section)
@@ -165,6 +165,17 @@ public struct SetlistGroups: Sendable, Equatable {
         case .upcoming: return SetlistGroups(upcoming: upcoming, undated: [], archived: [])
         case .archived: return SetlistGroups(upcoming: [], undated: [], archived: archived)
         }
+    }
+
+    /// Os que ainda podem receber músicas: de hoje em diante, por data, e depois os sem data.
+    public static func active(_ setlists: [Setlist], today: Int64) -> [Setlist] {
+        let g = of(setlists, today: today)
+        return g.upcoming + g.undated
+    }
+
+    /// "Faltam 9 dias"; nulo para hoje, amanhã (a data já diz) e dias que passaram.
+    public static func countdown(_ day: Int64, today: Int64) -> String? {
+        day - today >= 2 ? "Faltam \(day - today) dias" : nil
     }
 
     /// "1h 05min", "45 min"; nulo quando nenhuma música tem duração.

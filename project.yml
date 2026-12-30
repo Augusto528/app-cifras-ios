@@ -5,6 +5,8 @@ options:
   bundleIdPrefix: com.augusto
   deploymentTarget:
     iOS: "18.0"
+  # Botões e menus do próprio iOS (copiar, datas, busca) em português.
+  developmentLanguage: pt-BR
 packages:
   CifrasCore:
     path: Packages/CifrasCore
@@ -20,6 +22,12 @@ targets:
     info:
       path: Config/Info.plist
       properties:
+        UILaunchScreen: { UIColorName: LaunchBackground, UIImageName: LaunchIcon }
+        CFBundleLocalizations: [pt-BR]
+        # Mostra a pasta do app em Arquivos (backups ficam em Cifras/backups) e deixa o áudio de ensaio seguir
+        # com a tela apagada. Como INFOPLIST_KEY_* o Xcode ignora estas duas.
+        UIFileSharingEnabled: true
+        UIBackgroundModes: [audio]
         NSBonjourServices: ["_cifraspalco._tcp"]
         CFBundleDocumentTypes:
           - CFBundleTypeName: Arquivos da Cifras
@@ -37,16 +45,13 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Cifras
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         ENABLE_PREVIEWS: YES
-        # Mostra a pasta do app em Arquivos (backups ficam em Cifras/backups).
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Para gravar seus ensaios."
-        INFOPLIST_KEY_UIBackgroundModes: audio
         INFOPLIST_KEY_NSCameraUsageDescription: "Para fotografar uma cifra e ler o texto dela."
-        INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Para sincronizar o palco com outros aparelhos na mesma rede Wi-Fi."
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES

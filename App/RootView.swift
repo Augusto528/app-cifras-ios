@@ -13,6 +13,7 @@ struct RootView: View {
     @State private var importText: IncomingText?
     @State private var notice: String?
     @State private var unused = false
+    @State private var landscape = false
 
     struct IncomingText: Identifiable { let id = UUID(); let text: String }
 
@@ -20,11 +21,15 @@ struct RootView: View {
 
     var body: some View {
         TabView {
-            Tab("Cifras", systemImage: "music.note.list") { LibraryScreen().tint(tint(colorSongs)) }
-            Tab("Partituras", systemImage: "doc.richtext") { ScoresScreen().tint(tint(colorScores)) }
-            Tab("Repertórios", systemImage: "list.bullet.rectangle") { SetlistsScreen().tint(tint(colorSetlists)) }
-            Tab("Acordes", systemImage: "guitars") { ChordDictionaryScreen().tint(tint(colorSystem)) }
+            Tab("Cifras", systemImage: "music.note.list") { LibraryScreen().area(tint(colorSongs)) }
+            Tab("Partituras", systemImage: "doc.richtext") { ScoresScreen().area(tint(colorScores)) }
+            Tab("Repertórios", systemImage: "list.bullet.rectangle") { SetlistsScreen().area(tint(colorSetlists)) }
+            Tab("Acordes", systemImage: "guitars") { ChordDictionaryScreen().area(tint(colorSystem)) }
         }
+        // iPad deitado: menu lateral. Em pé e no iPhone, a barra de abas.
+        .tabViewStyle(.sidebarAdaptable)
+        .defaultAdaptableTabBarPlacement(landscape && !FullScreen.shared.on ? .sidebar : .tabBar)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 840 && $0.size.width > $0.size.height } action: { landscape = $0 }
         .fullScreenCover(isPresented: Binding(get: { StageSync.shared.role == .following }, set: { _ in })) { FollowStageView() }
         .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
         .onOpenURL(perform: open)
@@ -33,6 +38,12 @@ struct RootView: View {
         .alert("Cifras", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK") {}
         } message: { Text(notice ?? "") }
+        .alert("Não consegui abrir a biblioteca", isPresented: .constant(library.loadError != nil)) {
+            Button("Voltar ao último backup") {
+                do { try library.recover(); notice = "Biblioteca recuperada: \(library.data.songs.count) música(s)." }
+                catch { notice = error.localizedDescription }
+            }
+        } message: { Text("Nada foi apagado. O arquivo com erro fica guardado em Arquivos → Cifras, e o app volta ao backup local mais recente.") }
     }
 
     /// Arquivo aberto "com Cifras" (Arquivos, AirDrop, e-mail): PDF vira partitura, .zip/.json é backup ou
@@ -47,7 +58,8 @@ struct RootView: View {
         case "zip", "json":
             restoreURL = url
         case "txt", "text":
-            if let text = try? String(contentsOf: url, encoding: .utf8) { importText = IncomingText(text: text) }
+            // Arquivos .txt feitos no Windows costumam vir em Latin-1.
+            if let text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .windowsCP1252)) { importText = IncomingText(text: text) }
             else { notice = "Não consegui ler o texto deste arquivo." }
         default:
             notice = "A Cifras não abre arquivos .\(url.pathExtension)."

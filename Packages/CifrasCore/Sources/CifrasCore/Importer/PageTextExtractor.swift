@@ -5,9 +5,13 @@ import Foundation
 public enum PageTextExtractor {
     /// Executado na página aberta (WKWebView). Devolve um JSON com título, artista, tom, os blocos
     /// `<pre>`, o texto visível e o vídeo do YouTube. Mesmo script do app Android.
-    public static let script = #"""
+    public static let script = makeScript()
+
+    /// Script com os seletores de um site: `title`, `artist` e `key` são lidos como texto e `pre` indica
+    /// os blocos da cifra. Sem seletor ("") o campo fica vazio.
+    static func makeScript(title: String = "h1", artist: String = "h2", key: String = "#cifra_tom", pre: String = "pre") -> String { #"""
 (function() {
-  function txt(sel) { var e = document.querySelector(sel); return e ? e.innerText : ''; }
+  function txt(sel) { var e = sel ? document.querySelector(sel) : null; return e ? e.innerText : ''; }
   var SKIP = /^(SCRIPT|STYLE|IFRAME|INS|BUTTON|ASIDE|NAV|FOOTER|HEADER|FORM|IMG|SVG|VIDEO|NOSCRIPT|FIGURE|DIV|SECTION|UL|OL|LI|TABLE|DIALOG|TEMPLATE)$/;
   var AD = /(^|[\s_-])(ad|ads|adv|anuncio|banner|publicidade|sponsor)([\s_-]|$)/i;
   function clean(node) {
@@ -45,12 +49,12 @@ public enum PageTextExtractor {
     return found;
   }
   var pres = [], rawPres = [];
-  document.querySelectorAll('pre').forEach(function(p) { pres.push(clean(p)); rawPres.push(p.innerText); });
+  document.querySelectorAll('\#(pre)').forEach(function(p) { pres.push(clean(p)); rawPres.push(p.innerText); });
   return JSON.stringify({
     url: location.href,
-    title: txt('h1'),
-    artist: txt('h2'),
-    key: txt('#cifra_tom'),
+    title: txt('\#(title)'),
+    artist: txt('\#(artist)'),
+    key: txt('\#(key)'),
     pres: pres,
     rawPres: rawPres,
     pre: pres.join('\n'),
@@ -58,9 +62,11 @@ public enum PageTextExtractor {
     body: document.body ? document.body.innerText : ''
   });
 })()
-"""#
+"""# }
 
     static let keyRegex = Rx(#"(?i)\btom\s*:?\s*([A-G][#b♯♭]?m?)\b"#)
+    /// Propaganda do site no lugar do artista ("Mais praticidade no app do Cifra Club"); o artista vem então do link.
+    static let promo = Rx(#"(?i)\bapp\b.*\bcifra club\b"#)
     static let videoId = Rx(#"^[A-Za-z0-9_-]{11}$"#)
 
     /// Converte o resultado do script (o JSON que ele devolve) em texto para o importador, ou nulo
@@ -79,7 +85,8 @@ public enum PageTextExtractor {
         let size = { (b: [String]) in b.reduce(0) { $0 + $1.trimmed.count } }
         if pres.isEmpty || size(rendered) * 10 > size(pres) * 13 { pres = rendered.isEmpty ? pres : rendered }
         let pre = pres.isEmpty ? field("pre") : pres.map(\.trimmedEnd).joined(separator: "\n\n")
-        return build(title: field("title"), artist: field("artist"), keyText: field("key"),
+        let artist = field("artist")
+        return build(title: field("title"), artist: promo.containsMatch(in: artist) ? "" : artist, keyText: field("key"),
                      pre: pre.trimming(["\n"]), body: field("body"), video: field("video"))
     }
 

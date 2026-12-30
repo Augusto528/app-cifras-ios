@@ -36,6 +36,20 @@ public struct LibraryFiles: Sendable {
         try library.encoded().write(to: libraryURL, options: .atomic)
     }
 
+    /// A biblioteca salva não abre: guarda o arquivo com erro ao lado e volta ao backup local mais novo que
+    /// abrir (ou à biblioteca vazia, se não houver nenhum).
+    public func recover(now: Date = Date()) throws -> LibraryData {
+        let fm = FileManager.default
+        let aside = root.appendingPathComponent("library-com-erro-\(Int(now.timeIntervalSince1970)).json")
+        try fm.moveItem(at: libraryURL, to: aside)
+        let names = ((try? fm.contentsOfDirectory(atPath: backupsDir.path)) ?? []).filter { $0.hasPrefix("backup-") }.sorted(by: >)
+        for name in names {
+            if let opened = try? openBackup(backupsDir.appendingPathComponent(name)),
+               let merge = try? restore(opened, into: LibraryData(), strategy: .skip) { return merge.library }
+        }
+        return LibraryData()
+    }
+
     // MARK: Backup
 
     /// Nomes aceitos dentro do .zip (proteção contra caminhos maliciosos, como no Android).
@@ -49,12 +63,16 @@ public struct LibraryFiles: Sendable {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd-HHmm"
         let url = backupsDir.appendingPathComponent("backup-\(f.string(from: now)).zip")
-        try? fm.removeItem(at: url)
+        // Grava ao lado e troca no fim: um backup interrompido não deixa um .zip quebrado entre os 5.
+        let partial = backupsDir.appendingPathComponent("parcial.zip")
+        try? fm.removeItem(at: partial)
 
         var data = library
         data.exportedAt = Int64(now.timeIntervalSince1970 * 1000)
         data.appVersion = appVersion
-        try writeArchive(data, to: url)
+        try writeArchive(data, to: partial)
+        try? fm.removeItem(at: url)
+        try fm.moveItem(at: partial, to: url)
 
         let old = try fm.contentsOfDirectory(atPath: backupsDir.path)
             .filter { $0.hasPrefix("backup-") && $0.hasSuffix(".zip") }
@@ -123,7 +141,9 @@ public struct LibraryFiles: Sendable {
         let merge = BackupPlanner.merge(backup.data, into: library, strategy: strategy)
         let fm = FileManager.default
         try fm.createDirectory(at: scoresDir, withIntermediateDirectories: true)
-        for id in merge.newScoreIds {
+        let new = Set(merge.newScoreIds)
+        // Também repõe o PDF de uma partitura que está na biblioteca mas perdeu o arquivo.
+        for id in backup.data.scores.map(\.id) where new.contains(id) || !fm.fileExists(atPath: pdfURL(id).path) {
             let from = backup.pdfDir.appendingPathComponent("\(id).pdf")
             guard fm.fileExists(atPath: from.path) else { continue }
             try? fm.removeItem(at: pdfURL(id))

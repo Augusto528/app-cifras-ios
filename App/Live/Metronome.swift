@@ -16,6 +16,7 @@ final class MetronomeEngine {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var task: Task<Void, Never>?
+    private static let rate = 44100.0
     private var buffers: [Int: (accent: AVAudioPCMBuffer, normal: AVAudioPCMBuffer)] = [:]
 
     /// Sons: 0 clique, 1 bip, 2 madeira (frequência do acento e do tempo comum).
@@ -33,21 +34,47 @@ final class MetronomeEngine {
         self.bpm = bpm
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
-        if !engine.isRunning { try? engine.start() }
-        player.play()
+        guard play() else { return }
         let pair = buffer(sound)
         running = true
         task = Task { [weak self] in
-            var next = ContinuousClock.now
+            // Cada tempo é marcado no relógio do áudio com 0,15 s de folga: o clique sai na hora certa
+            // mesmo com a tela ocupada (rolando a cifra ou virando a página).
+            let ahead = 0.15
+            var next = ahead
             var n = 0
             while !Task.isCancelled, let self {
-                self.player.scheduleBuffer(Metronome.isAccent(beat: n) ? pair.accent : pair.normal, completionHandler: nil)
+                // Ligação ou fone desconectado param o áudio do sistema: liga de novo, e a contagem recomeça.
+                if !self.engine.isRunning || !self.player.isPlaying {
+                    guard self.play() else { self.stop(); return }
+                    next = ahead
+                }
+                next = max(next, self.now + 0.02)
+                self.player.scheduleBuffer(Metronome.isAccent(beat: n) ? pair.accent : pair.normal,
+                                           at: AVAudioTime(sampleTime: AVAudioFramePosition(next * Self.rate), atRate: Self.rate), options: [], completionHandler: nil)
+                try? await Task.sleep(for: .seconds(max(next - self.now, 0)))
+                if Task.isCancelled { return }
                 self.beat = n
                 n += 1
-                next += .seconds(Metronome.interval(bpm: self.bpm))
-                try? await Task.sleep(until: next)
+                next += Metronome.interval(bpm: self.bpm)
+                try? await Task.sleep(for: .seconds(max(next - ahead - self.now, 0)))
             }
         }
+    }
+
+    /// Segundos desde que o tocador ligou, no relógio do áudio.
+    private var now: Double {
+        guard let t = player.lastRenderTime, t.isSampleTimeValid, let p = player.playerTime(forNodeTime: t) else { return 0 }
+        return Double(p.sampleTime) / p.sampleRate
+    }
+
+    /// Liga o áudio. Sem o motor rodando, `player.play()` derruba o app.
+    private func play() -> Bool {
+        player.stop()
+        if !engine.isRunning { try? engine.start() }
+        guard engine.isRunning else { return false }
+        player.play()
+        return true
     }
 
     func stop() {
@@ -112,8 +139,10 @@ struct MetronomePanel: View {
         .frame(width: 280)
         .onAppear { bpm = song.bpm ?? engine.bpm }
         .onChange(of: bpm) { _, v in
+            // Só abrir o painel não conta: o valor mostrado é o da música ou o último usado.
+            let shown = song.bpm ?? engine.bpm
             engine.bpm = v
-            library.adjust(song.id) { $0.bpm = v }
+            if v != shown { library.adjust(song.id) { $0.bpm = v } }
         }
         .onChange(of: sound) { _, v in if engine.running { engine.start(bpm: bpm, sound: v) } }
     }

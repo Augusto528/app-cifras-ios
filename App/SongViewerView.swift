@@ -18,13 +18,15 @@ struct SongViewerView: View {
     @AppStorage(Prefs.pedalTurn) private var turnPercent = 85
     @AppStorage(Prefs.chordStrip) private var chordStrip = false
 
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.verticalSizeClass) private var height
+
     @State private var index: Int
     @State private var collapsed = Set<Int>()
     @State private var running = false
     @State private var stage = false
     @State private var controlsVisible = true
-    @State private var position = ScrollPosition(edge: .top)
-    @State private var metrics = ScrollMetrics()
+    @State private var scroller = SheetScroller()
     @State private var editing: Song?
     @State private var chordTarget: ChordTarget?
     @State private var showMetronome = false
@@ -41,12 +43,6 @@ struct SongViewerView: View {
     enum SongSheet: Identifiable {
         case versions, history, events, export, stage
         var id: Self { self }
-    }
-
-    struct ScrollMetrics: Equatable {
-        var offset: CGFloat = 0
-        var maxOffset: CGFloat = 0
-        var viewport: CGFloat = 0
     }
 
     init(route: ViewerRoute) {
@@ -105,7 +101,9 @@ struct SongViewerView: View {
         .navigationTitle(scoreEntry.flatMap { library.data.score($0)?.title } ?? song?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(stage ? .hidden : .visible, for: .navigationBar)
-        .toolbar(stage ? .hidden : .visible, for: .tabBar)
+        // No iPhone, as duas barras juntas cobriam boa parte da cifra.
+        .toolbar(stage || width == .compact || height == .compact ? .hidden : .visible, for: .tabBar)
+        .onChange(of: stage) { _, on in FullScreen.shared.on = on }
         .statusBarHidden(stage)
         .toolbar { if let song, !stage { toolbar(song) } }
         .sheet(item: $editing) { SongEditorView(original: $0) }
@@ -125,8 +123,10 @@ struct SongViewerView: View {
                 }
             }
         }
-        .onChange(of: running || stage) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; running = false }
+        // Tocando um repertório a tela não apaga, mesmo sem rolagem nem modo palco.
+        .keepAwake(running || stage || route.setlistId != nil)
+        .onDisappear { running = false; if stage { FullScreen.shared.on = false } }
+        .onAppear { if stage { FullScreen.shared.on = true } }
     }
 
     // MARK: Conteúdo
@@ -145,41 +145,41 @@ struct SongViewerView: View {
                 if stage { stageHeader(song, display) } else {
                     if let note = item?.note, !note.isEmpty {
                         Text(note).font(.callout.bold()).padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Palette.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                            .background(AreaStyle(role: .accent).opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
                     }
                     if !song.notes.isEmpty {
-                        Text(song.notes).italic().foregroundStyle(Palette.orange)
+                        Text(song.notes).italic().foregroundStyle(.area)
                     }
                     Text(info(song, display)).font(.callout).foregroundStyle(.secondary)
                 }
                 ChordSheetView(content: content, fontSize: size, columns: columns,
-                               collapsed: collapsed, onToggle: { key in
+                               collapsed: collapsed, onToggle: stage ? nil : { key in
                     if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) }
                     saveCollapsed()
                 })
                 .overlay {
-                    SongInkLayer(strokes: song.ink.strokes(columns), unit: size, inking: inking, tool: inkTool,
-                                 color: inkColor) { setInk(song, $0) }
+                    // Com partes recolhidas ou só a letra, os traços cairiam no lugar errado.
+                    if collapsed.isEmpty && !lyricsOnly {
+                        SongInkLayer(strokes: song.ink.strokes(columns), unit: size, inking: inking, tool: inkTool,
+                                     color: inkColor) { setInk(song, $0) }
+                    }
                 }
                 if index + 1 < route.songIds.count, let next = library.song(route.songIds[index + 1]) {
                     Divider()
                     Button { go(1) } label: { Label("A seguir: \(next.title)", systemImage: "forward.fill") }
                 }
-                Color.clear.frame(height: metrics.viewport * 0.5)
+                Color.clear.frame(height: scroller.viewport * 0.5)
             }
             .padding(24)
         }
-        .scrollPosition($position)
+        .modifier(SheetScrolling(scroller: scroller) {
+            if StageSync.shared.role == .leading { StageSync.shared.publish(stageMessage(song)) }
+        })
         .scrollDisabled(inking)
-        .onScrollGeometryChange(for: ScrollMetrics.self) { g in
-            ScrollMetrics(offset: g.contentOffset.y,
-                          maxOffset: max(g.contentSize.height - g.containerSize.height, 0),
-                          viewport: g.containerSize.height)
-        } action: { _, new in metrics = new }
-        .simultaneousGesture(swipe)
-        .overlay { if stage { stageTapZones } }
+        .simultaneousGesture(swipe, isEnabled: !inking)
+        .simultaneousGesture(stageTap, isEnabled: stage)
         .pedalKeys(handlePedal)
-        .overlay(alignment: .topLeading) {
+        .overlay(alignment: .topTrailing) {
             if stage { Button("Sair", systemImage: "xmark.circle.fill") { stage = false }
                 .buttonStyle(.borderedProminent).padding() }
         }
@@ -195,10 +195,11 @@ struct SongViewerView: View {
                 }
             }
         }
-        .task(id: running) { await autoScroll(song) }
-        .task(id: song.id) {
+        .task(id: running) { await autoScroll() }
+        // A posição entra na chave: a mesma música duas vezes seguidas no repertório também volta ao topo.
+        .task(id: "\(index)|\(song.id)") {
             collapsed = Set(item?.collapsed ?? [])
-            position.scrollTo(edge: .top)
+            scroller.position.scrollTo(edge: .top)
             library.adjust(song.id) { $0.markPlayed(at: LibraryModel.nowMs) }
         }
         .onChange(of: pulse(song)) { _, _ in StageSync.shared.publish(stageMessage(song)) }
@@ -211,7 +212,7 @@ struct SongViewerView: View {
                 ForEach(SongChords.of(content), id: \.self) { c in
                     Button { chordTarget = ChordTarget(id: c) } label: {
                         Text(c).font(.callout.bold()).padding(.horizontal, 10).padding(.vertical, 4)
-                            .background(Palette.orange.opacity(0.15), in: Capsule())
+                            .background(AreaStyle(role: .accent).opacity(0.15), in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -223,7 +224,7 @@ struct SongViewerView: View {
         VStack(alignment: .leading) {
             Text(song.title).font(.title.bold())
             Text(song.artist).foregroundStyle(.secondary)
-            Text(info(song, d)).font(.title3.bold()).foregroundStyle(Palette.orange)
+            Text(info(song, d)).font(.title3.bold()).foregroundStyle(.area)
         }
     }
 
@@ -255,7 +256,7 @@ struct SongViewerView: View {
             if StageSync.shared.role == .leading {
                 Button("Conduzindo o palco", systemImage: "wifi") { sheet = .stage }
             }
-            Button("Modo palco", systemImage: "rectangle.expand.vertical") { stage = true }
+            Button("Modo palco", systemImage: "rectangle.expand.vertical") { inking = false; stage = true }
             Button("Favorita", systemImage: song.isFavorite ? "star.fill" : "star") {
                 library.adjust(song.id) { $0.isFavorite.toggle() }
             }
@@ -264,9 +265,9 @@ struct SongViewerView: View {
                 Toggle("Mostrar graus", isOn: $degrees)
                 Toggle("Só a letra", isOn: $lyricsOnly)
                 Picker("Colunas", selection: $columns) {
-                    ForEach(1...3, id: \.self) { Text("\($0) coluna(s)").tag($0) }
+                    ForEach(1...3, id: \.self) { Text($0 == 1 ? "1 coluna" : "\($0) colunas").tag($0) }
                 }
-                Button("Anotar à mão", systemImage: "pencil.tip.crop.circle") { inking = true }
+                Button("Anotar à mão", systemImage: "pencil.tip.crop.circle") { lyricsOnly = false; collapsed = []; inking = true }
                 Button("Versões", systemImage: "square.on.square") { sheet = .versions }
                 Button("Ligar a uma partitura", systemImage: "link") { linkingScore = song }
                 Button("Histórico de edições", systemImage: "clock.arrow.circlepath") { sheet = .history }
@@ -292,9 +293,10 @@ struct SongViewerView: View {
                 if let duration = song.durationSeconds {
                     Label(formatDuration(duration), systemImage: "timer")
                 } else {
-                    Button("Mais devagar", systemImage: "minus") { scrollLevel = max(1, scrollLevel - 1) }
-                    Text("\(Int(scrollLevel))").monospacedDigit()
-                    Button("Mais rápido", systemImage: "plus") { scrollLevel = min(20, scrollLevel + 1) }
+                    let level = song.scrollSpeed ?? scrollLevel
+                    Button("Mais devagar", systemImage: "minus") { setSpeed(song, level - 1) }
+                    Text("\(Int(level))").monospacedDigit()
+                    Button("Mais rápido", systemImage: "plus") { setSpeed(song, level + 1) }
                 }
                 Divider().frame(height: 24)
                 Button("Meio tom abaixo", systemImage: "minus.circle") { transpose(song, -1) }
@@ -335,6 +337,11 @@ struct SongViewerView: View {
         }
     }
 
+    /// A velocidade fica na música; as que nunca foram ajustadas seguem o padrão de Configurações.
+    private func setSpeed(_ song: Song, _ level: Double) {
+        library.adjust(song.id) { $0.scrollSpeed = min(max(level, 1), 20) }
+    }
+
     private func transpose(_ song: Song, _ delta: Int) {
         adjust(song, steps: Transposer.normalizeSteps(steps(song) + delta))
     }
@@ -371,10 +378,9 @@ struct SongViewerView: View {
         swapped[index] = id
     }
 
-    /// Muda quando algo que quem segue precisa ver muda: música, tom, capo e rolagem (de 1 em 1%).
+    /// Muda quando algo que quem segue precisa ver muda: música, tom e capo. A rolagem é publicada pelo `SheetScrolling`.
     private func pulse(_ song: Song) -> String {
-        let progress = metrics.maxOffset > 0 ? Int(metrics.offset / metrics.maxOffset * 100) : 0
-        return "\(song.id)|\(song.updatedAt)|\(steps(song))|\(capo(song))|\(progress)"
+        "\(index)|\(song.id)|\(song.updatedAt)|\(steps(song))|\(capo(song))"
     }
 
     private func stageMessage(_ song: Song) -> StageMessage {
@@ -383,15 +389,20 @@ struct SongViewerView: View {
         return StageMessage(title: song.title, artist: song.artist, key: display.displayedKey,
                             info: capo(song) > 0 ? "Capo \(capo(song))" : nil,
                             content: display.shownContent(song.content, preference: preference, degrees: false),
-                            scroll: metrics.maxOffset > 0 ? Double(min(max(metrics.offset / metrics.maxOffset, 0), 1)) : 0,
+                            scroll: scroller.progress,
                             position: route.songIds.count > 1 ? queueLabel : nil)
     }
 
     private func exportSheet(_ song: Song) -> some View {
         let display = KeyDisplay(originalKey: song.originalKey, content: song.content, capo: song.capo,
                                  steps: steps(song), playCapo: capo(song), preference: preference)
-        return ExportSheet(title: song.title, artist: song.artist, info: info(song, display),
-                           shown: display.shownContent(song.content, preference: preference, degrees: false))
+        let info = info(song, display), preference = preference
+        let score = song.scoreId.flatMap(library.data.score)?.id
+        return ExportSheet(fileName: song.title, hasScores: score != nil) { lyrics, scores in
+            [.rows(ExportLayout.rows(title: song.title, artist: song.artist, info: info,
+                                     shown: display.shownContent(song.content, preference: preference, degrees: false), lyricsOnly: lyrics))]
+                + (scores ? [score].compactMap { $0 }.map(ExportPart.score) : [])
+        }
     }
 
     private var queueLabel: String {
@@ -407,15 +418,11 @@ struct SongViewerView: View {
     }
 
     /// Toque nos 20% da esquerda/direita vira a página; no meio mostra ou esconde os controles.
-    private var stageTapZones: some View {
-        GeometryReader { geo in
-            HStack(spacing: 0) {
-                Color.clear.frame(width: geo.size.width * 0.2).contentShape(Rectangle())
-                    .onTapGesture { page(-1) }
-                Color.clear.contentShape(Rectangle()).onTapGesture { controlsVisible.toggle() }
-                Color.clear.frame(width: geo.size.width * 0.2).contentShape(Rectangle())
-                    .onTapGesture { page(1) }
-            }
+    /// O gesto fica na própria rolagem: uma camada por cima impediria arrastar a cifra com o dedo.
+    private var stageTap: some Gesture {
+        SpatialTapGesture().onEnded { tap in
+            let x = tap.location.x / max(scroller.metrics.width, 1)
+            if x < 0.2 { page(-1) } else if x > 0.8 { page(1) } else { controlsVisible.toggle() }
         }
     }
 
@@ -434,29 +441,111 @@ struct SongViewerView: View {
     }
 
     private func page(_ direction: CGFloat) {
-        let y = min(max(metrics.offset + direction * metrics.viewport * CGFloat(turnPercent) / 100, 0), metrics.maxOffset)
-        withAnimation { position.scrollTo(y: y) }
+        let m = scroller.metrics
+        let y = min(max(m.offset + direction * m.viewport * CGFloat(turnPercent) / 100, 0), m.maxOffset)
+        if running { scroller.target = y; scroller.position.scrollTo(y: y) } else { withAnimation { scroller.position.scrollTo(y: y) } }
     }
 
     /// Rola quadro a quadro; com a duração da música, anda o necessário para chegar ao fim nesse tempo.
-    private func autoScroll(_ song: Song) async {
+    private func autoScroll() async {
         guard running else { return }
-        if metrics.offset >= metrics.maxOffset - 1 { running = false; return }
+        if scroller.atEnd { running = false; return }
         var last = ContinuousClock.now
-        var pending: CGFloat = 0
+        scroller.target = nil
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(16))
+            if Task.isCancelled { return }
             let now = ContinuousClock.now
             let seconds = CGFloat((now - last) / .seconds(1))
             last = now
-            let speed = song.durationSeconds.map { metrics.maxOffset / CGFloat($0) } ?? CGFloat(scrollLevel * 6)
-            pending += speed * seconds
-            if pending >= 1 {
-                let step = pending.rounded(.down)
-                pending -= step
-                position.scrollTo(y: min(metrics.offset + step, metrics.maxOffset))
-            }
-            if metrics.offset >= metrics.maxOffset - 1 { running = false; break }
+            let m = scroller.metrics
+            let speed = song?.durationSeconds.map { m.maxOffset / CGFloat($0) } ?? CGFloat((song?.scrollSpeed ?? scrollLevel) * 6)
+            // Com o dedo na tela quem manda é a pessoa; ao soltar, continua de onde ela parou.
+            if scroller.dragging { scroller.target = nil; continue }
+            // Acumulado aqui, e não a partir da posição lida, que chega arredondada e um quadro atrasada.
+            let target = min((scroller.target ?? m.offset) + speed * seconds, m.maxOffset)
+            scroller.target = target
+            scroller.position.scrollTo(y: target)
+            if scroller.atEnd { running = false; break }
         }
     }
+}
+
+/// Modo palco ligado: a `RootView` recolhe o menu lateral do iPad, que o leitor não alcança.
+@Observable @MainActor
+final class FullScreen {
+    static let shared = FullScreen()
+    var on = false
+}
+
+struct ScrollMetrics: Equatable {
+    var offset: CGFloat = 0
+    var maxOffset: CGFloat = 0
+    var viewport: CGFloat = 0
+    var width: CGFloat = 0
+}
+
+/// Posição da rolagem fora da tela do leitor: a cada quadro da rolagem automática só o `SheetScrolling`
+/// é refeito, e não a cifra inteira (transposição e centenas de textos).
+@Observable @MainActor
+final class SheetScroller {
+    var position = ScrollPosition(edge: .top)
+    @ObservationIgnored fileprivate(set) var metrics = ScrollMetrics()
+    /// Onde a rolagem automática quer estar (nulo: parte de onde a cifra está).
+    @ObservationIgnored var target: CGFloat?
+    @ObservationIgnored fileprivate(set) var dragging = false
+    /// Só muda quando a tela muda de tamanho.
+    fileprivate(set) var viewport: CGFloat = 0
+
+    var progress: Double { metrics.maxOffset > 0 ? Double(min(max(metrics.offset / metrics.maxOffset, 0), 1)) : 0 }
+    var atEnd: Bool { metrics.offset >= metrics.maxOffset - 1 }
+}
+
+private struct SheetScrolling: ViewModifier {
+    @Bindable var scroller: SheetScroller
+    /// Chamado a cada 1% da música.
+    let onProgress: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($scroller.position)
+            .onScrollPhaseChange { _, new in scroller.dragging = [.tracking, .interacting, .decelerating].contains(new) }
+            .onScrollGeometryChange(for: ScrollMetrics.self) { g in
+                // `scrollTo(y:)` conta a partir de baixo da barra do título, e `contentOffset`, de trás dela.
+                // Sem somar a barra, cada passo da rolagem automática voltava a altura dela.
+                ScrollMetrics(offset: g.contentOffset.y + g.contentInsets.top, maxOffset: max(g.contentSize.height - g.containerSize.height, 0),
+                              viewport: g.containerSize.height, width: g.containerSize.width)
+            } action: { _, new in
+                let before = Int(scroller.progress * 100)
+                scroller.metrics = new
+                if scroller.viewport != new.viewport { scroller.viewport = new.viewport }
+                if Int(scroller.progress * 100) != before { onProgress() }
+            }
+    }
+}
+
+/// Mantém a tela acesa enquanto alguma tela pedir (o leitor pode estar embaixo de outro leitor).
+@MainActor
+private enum Awake {
+    private static var holders = Set<UUID>()
+    static func set(_ id: UUID, _ on: Bool) {
+        if on { holders.insert(id) } else { holders.remove(id) }
+        UIApplication.shared.isIdleTimerDisabled = !holders.isEmpty
+    }
+}
+
+private struct KeepAwake: ViewModifier {
+    let on: Bool
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { Awake.set(id, on) }
+            .onChange(of: on) { _, new in Awake.set(id, new) }
+            .onDisappear { Awake.set(id, false) }
+    }
+}
+
+extension View {
+    func keepAwake(_ on: Bool = true) -> some View { modifier(KeepAwake(on: on)) }
 }

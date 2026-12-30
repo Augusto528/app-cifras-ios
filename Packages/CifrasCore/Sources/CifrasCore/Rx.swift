@@ -30,6 +30,22 @@ struct Rx: @unchecked Sendable {
 
     func containsMatch(in text: String) -> Bool { find(text) != nil }
 
+    func findAll(_ text: String) -> [String] {
+        let ns = text as NSString
+        return any.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
+    }
+
+    /// `replace(text) { … }` do Kotlin: troca cada ocorrência pelo que `transform` devolver, na ordem.
+    func replace(in text: String, _ transform: (String) -> String) -> String {
+        let ns = text as NSString
+        var out = "", end = 0
+        for m in any.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: end, length: m.range.location - end)) + transform(ns.substring(with: m.range))
+            end = m.range.location + m.range.length
+        }
+        return out + ns.substring(from: end)
+    }
+
     func replaceAll(in text: String, with replacement: String) -> String {
         let ns = text as NSString
         return any.stringByReplacingMatches(

@@ -9,7 +9,7 @@ struct CifrasApp: App {
         WindowGroup {
             RootView()
                 .environment(library)
-                .tint(Palette.orange)
+                .area(Palette.orange)
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active || phase == .background { AutoBackupStore.run(library) }
                 }

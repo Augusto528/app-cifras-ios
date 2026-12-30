@@ -18,17 +18,30 @@ enum EpochDay {
 
     static var today: Int64 { of(Date()) }
 
-    /// "hoje", "amanhã" ou "sáb., 20 de dez.".
+    /// "Hoje · qua., 23 de dez.", "Amanhã · …" ou "sex., 1 de jan. de 2027" (o ano só quando é outro).
     static func label(_ day: Int64) -> String {
+        let sameYear = CalendarMonth(containing: day).year == CalendarMonth(containing: today).year
+        let text = format(day, sameYear ? "EEE, d 'de' MMM" : "EEE, d 'de' MMM 'de' yyyy")
         switch day - today {
-        case 0: return "hoje"
-        case 1: return "amanhã"
-        default:
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "pt_BR")
-            f.dateFormat = "EEE., d 'de' MMM."
-            return f.string(from: date(day))
+        case 0: return "Hoje · " + text
+        case 1: return "Amanhã · " + text
+        default: return text
         }
+    }
+
+    /// "23/12".
+    static func short(_ day: Int64) -> String { format(day, "dd/MM") }
+
+    static func format(_ day: Int64, _ pattern: String) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "pt_BR")
+        f.dateFormat = pattern
+        return f.string(from: date(day))
+    }
+
+    /// "sex., 1 de jan. · Faltam 9 dias".
+    static func labelWithCountdown(_ day: Int64) -> String {
+        [label(day), SetlistGroups.countdown(day, today: today)].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -44,6 +57,10 @@ struct SetlistsScreen: View {
     @State private var importing = false
     @State private var shareURL: URL?
     @State private var error: String?
+    @State private var showCalendar = false
+    @State private var showSettings = false
+    @State private var showArchived = false
+    @State private var route: ViewerRoute?
 
     struct Prompt: Identifiable { let id = UUID(); var renaming: String? }
 
@@ -54,26 +71,46 @@ struct SetlistsScreen: View {
     var body: some View {
         NavigationStack {
             let g = groups
-            List {
-                Picker("Mostrar", selection: $when) {
-                    Text("Todos").tag(SetlistWhen.all); Text("Próximos").tag(SetlistWhen.upcoming); Text("Arquivados").tag(SetlistWhen.archived)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        Pill(title: "Todos", on: when == .all) { when = .all }
+                        Pill(title: "Próximos", on: when == .upcoming) { when = .upcoming }
+                        Pill(title: "Arquivados", on: when == .archived) { when = .archived }
+                    }
+                    if g.isEmpty {
+                        ContentUnavailableView(library.data.setlists.isEmpty ? "Nenhum repertório" : "Nada encontrado", systemImage: "list.bullet.rectangle",
+                                               description: Text(library.data.setlists.isEmpty ? "Toque em + para criar o primeiro." : "Tente outra busca."))
+                    }
+                    if let next = g.upcoming.first {
+                        title("Próximos")
+                        highlight(next)
+                        grid(Array(g.upcoming.dropFirst()))
+                    }
+                    if !g.undated.isEmpty { title("Sem data"); grid(g.undated) }
+                    if !g.archived.isEmpty {
+                        let open = showArchived || when == .archived || query.isNotBlankUI
+                        Button { showArchived.toggle() } label: {
+                            Label("Arquivados (\(g.archived.count))", systemImage: open ? "chevron.down" : "chevron.right").font(.headline)
+                        }
+                        .buttonStyle(.plain)
+                        if open { grid(g.archived) }
+                    }
                 }
-                .pickerStyle(.segmented)
-                if g.isEmpty {
-                    ContentUnavailableView(library.data.setlists.isEmpty ? "Nenhum repertório" : "Nada encontrado", systemImage: "list.bullet.rectangle",
-                                           description: Text(library.data.setlists.isEmpty ? "Toque em + para criar o primeiro." : "Tente outra busca."))
-                }
-                section("Próximos", g.upcoming)
-                section("Sem data", g.undated)
-                section("Arquivados", g.archived)
+                .padding(.horizontal).padding(.bottom, 100)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                Button { name = ""; prompt = Prompt() } label: { PlusLabel() }.padding(24).accessibilityLabel("Novo repertório")
             }
             .searchable(text: $query, prompt: "Pesquisar repertórios")
             .navigationTitle("Repertórios")
             .navigationDestination(for: String.self) { SetlistDetailView(setlistId: $0) }
+            .navigationDestination(item: $route) { SongViewerView(route: $0) }
+            .homeDestinations(calendar: $showCalendar, settings: $showSettings)
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("Importar repertório recebido", systemImage: "square.and.arrow.down") { importing = true }
-                    Button("Novo repertório", systemImage: "plus") { name = ""; prompt = Prompt() }
+                    HomeButtons(calendar: $showCalendar, settings: $showSettings)
                 }
             }
             .restoreFlow(importing: $importing)
@@ -96,32 +133,71 @@ struct SetlistsScreen: View {
         }
     }
 
-    @ViewBuilder
-    private func section(_ title: String, _ list: [Setlist]) -> some View {
-        if !list.isEmpty {
-            Section(title) { ForEach(list) { row($0) } }
-        }
+    private func title(_ text: String) -> some View { Text(text).font(.headline) }
+
+    private func grid(_ list: [Setlist]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], spacing: 12) { ForEach(list) { card($0) } }
     }
 
-    private func row(_ s: Setlist) -> some View {
-        NavigationLink(value: s.id) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(s.name).font(.headline)
-                HStack(spacing: 8) {
-                    if let d = s.eventDate { Label(EpochDay.label(d), systemImage: "calendar") }
-                    Text("\(s.songCount) item(ns)")
-                    if let t = SetlistGroups.duration(s.totalSeconds) { Text(t + (s.untimed > 0 ? "+" : "")) }
+    /// O próximo repertório, em destaque na largura toda, com o botão Tocar.
+    private func highlight(_ s: Setlist) -> some View {
+        HStack(spacing: 16) {
+            NavigationLink(value: s.id) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(s.name).font(.title2.bold())
+                    if let d = s.eventDate { Text(EpochDay.labelWithCountdown(d)) }
+                    Text(detail(s)).font(.subheadline).opacity(0.8)
                 }
-                .font(.subheadline).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            Button { play(s.id) } label: { Label("Tocar", systemImage: "play.fill").font(.headline).padding(.horizontal, 20).frame(height: 56) }
+                .buttonStyle(.plain).foregroundStyle(.background).background(.area, in: Capsule())
+            menu(s)
         }
-        .contextMenu {
+        .padding(20)
+        .foregroundStyle(.onAreaContainer)
+        .background(AreaGradient(), in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private func card(_ s: Setlist) -> some View {
+        HStack {
+            NavigationLink(value: s.id) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(s.name).font(.headline).lineLimit(2)
+                    if let d = s.eventDate { Text(EpochDay.label(d)).font(.subheadline) }
+                    Text(detail(s)).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            menu(s)
+        }
+        .padding(16)
+        .cardBackground()
+    }
+
+    /// "7 músicas · ≈ 45 min + 2 sem duração".
+    private func detail(_ s: Setlist) -> String {
+        let count = s.songCount == 1 ? "1 música" : "\(s.songCount) músicas"
+        guard let t = SetlistGroups.duration(s.totalSeconds) else { return count }
+        return "\(count) · ≈ \(t)" + (s.untimed > 0 ? " + \(s.untimed) sem duração" : "")
+    }
+
+    private func menu(_ s: Setlist) -> some View {
+        Menu {
             Button("Renomear", systemImage: "pencil") { name = s.name; prompt = Prompt(renaming: s.id) }
-            Button("Data do evento", systemImage: "calendar") { dateFor = s.id }
+            Button(s.eventDate == nil ? "Data do evento" : "Mudar a data", systemImage: "calendar") { dateFor = s.id }
             Button("Duplicar", systemImage: "plus.square.on.square") { run { try library.update { $0.duplicateSetlist(s.id, now: LibraryModel.nowMs) } } }
             Button("Compartilhar", systemImage: "square.and.arrow.up") { run { shareURL = try library.shareSetlist(s.id) } }
             Button("Excluir", systemImage: "trash", role: .destructive) { deleting = s.id }
-        }
+        } label: { Image(systemName: "ellipsis").frame(width: 36, height: 44).contentShape(Rectangle()) }
+            .accessibilityLabel("Opções de \(s.name)")
+    }
+
+    private func play(_ id: String) {
+        let q = library.data.playQueue(setlist: id)
+        if !q.songIds.isEmpty { route = ViewerRoute(songIds: q.songIds, setlistId: id, itemIndexes: q.itemIndexes) }
     }
 
     private func save(_ p: Prompt) {
@@ -184,7 +260,7 @@ struct ShareSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                Image(systemName: "doc.zipper").font(.system(size: 56)).foregroundStyle(Palette.orange)
+                Image(systemName: "doc.zipper").font(.system(size: 56)).foregroundStyle(.area)
                 Text(url.lastPathComponent).font(.headline)
                 ShareLink(item: url) { Label("Enviar", systemImage: "square.and.arrow.up") }.buttonStyle(.borderedProminent)
                 Text("Quem receber abre o app, vai em Repertórios e toca em \"Importar repertório recebido\".")

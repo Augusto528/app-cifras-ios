@@ -87,6 +87,7 @@ extension LibraryData {
         copy.id = newId
         copy.name += " (cópia)"
         copy.createdAt = now; copy.updatedAt = now
+        copy.rehearsals = []
         setlists.append(copy)
     }
 
@@ -95,7 +96,9 @@ extension LibraryData {
     public func shareable(setlist id: String) -> LibraryData? {
         guard let setlist = setlist(id) else { return nil }
         let songIds = Set(setlist.items.compactMap { if case .song(let x) = $0.kind { x } else { nil } })
+        // As que são itens e as ligadas às cifras dele: sem o PDF, o botão "Partitura" não apareceria lá.
         let scoreIds = Set(setlist.items.compactMap { if case .score(let x) = $0.kind { x } else { nil } })
+            .union(songs.filter { songIds.contains($0.id) }.compactMap(\.scoreId))
         var out = LibraryData()
         out.songs = songs.filter { songIds.contains($0.id) }.map { s in
             var c = s

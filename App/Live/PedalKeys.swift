@@ -130,7 +130,7 @@ struct TestKeySheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 12) {
-                Image(systemName: "keyboard").font(.system(size: 48)).foregroundStyle(Palette.orange)
+                Image(systemName: "keyboard").font(.system(size: 48)).foregroundStyle(.area)
                 Text(last ?? "Aperte um botão do pedal").font(.title3)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

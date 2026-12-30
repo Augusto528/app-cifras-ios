@@ -42,12 +42,12 @@ public enum TextImporter {
         default: (parsed.headerLines[0], parsed.headerLines[1])
         }
         return ImportDraft(
-            title: title.trimmed,
+            title: LyricCase.title(title.trimmed),
             artist: artist.trimmed,
             key: parsed.key ?? "",
             capo: parsed.capo ?? 0,
             tuning: parsed.tuning ?? "",
-            body: ChordSheetFormatter.format(WrappedChordLines.merge(parsed.content)),
+            body: LyricCase.apply(ChordSheetFormatter.format(WrappedChordLines.merge(parsed.content))),
             sourceUrl: sourceUrl,
             listenUrl: listenUrl
         )
@@ -181,6 +181,8 @@ extension ImportDraft {
         s.versionName = previous?.versionName ?? versionOf.map { _ in "Importada" }
         s.scoreId = previous?.scoreId
         s.groupId = previous?.groupId ?? groupId
+        s.audioFile = previous?.audioFile
+        s.ink = previous?.ink ?? SongInk()
         s.folderIds = previous?.folderIds ?? folderId.map { [$0] } ?? []
         return s
     }

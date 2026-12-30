@@ -5,10 +5,29 @@ import Observation
 /// A biblioteca do app: lê e grava `library.json` na pasta Documentos (visível no app Arquivos).
 @Observable @MainActor
 final class LibraryModel {
-    private(set) var data = LibraryData()
+    private(set) var data = LibraryData() { didSet { cachedSummaries = nil } }
+    @ObservationIgnored private var cachedSummaries: [SongSummary]?
+    @ObservationIgnored private var summaryOf: [String: (song: Song, summary: SongSummary)] = [:]
+    /// Resumos para listas e pesquisa. Quando a biblioteca muda, só as músicas alteradas são refeitas:
+    /// o resumo normaliza a letra inteira, e abrir uma música já muda a biblioteca.
+    var summaries: [SongSummary] {
+        let songs = data.songs
+        if let cachedSummaries { return cachedSummaries }
+        var kept: [String: (song: Song, summary: SongSummary)] = [:]
+        let new = songs.map { s in
+            let summary = summaryOf[s.id].flatMap { $0.song == s ? $0.summary : nil } ?? s.summary
+            kept[s.id] = (s, summary)
+            return summary
+        }
+        summaryOf = kept
+        cachedSummaries = new
+        return new
+    }
     /// Se a biblioteca salva não abriu, nada é gravado por cima dela.
     private(set) var loadError: String?
     let files: LibraryFiles
+    /// Aba de categoria escolhida; a mesma em Cifras e Partituras (nula = Todas).
+    var category: String?
     /// Edições anteriores das cifras (20 por música); fica só neste aparelho, fora do backup, como no Android.
     private(set) var history: [SongHistoryEntry] = []
     private var historyURL: URL { files.root.appendingPathComponent("history.json") }
@@ -17,6 +36,12 @@ final class LibraryModel {
         files = LibraryFiles(root: URL.documentsDirectory)
         do { data = try files.load() } catch { loadError = "Não foi possível abrir a biblioteca: \(error)" }
         history = (try? JSONDecoder().decode([SongHistoryEntry].self, from: Data(contentsOf: historyURL))) ?? []
+    }
+
+    /// Guarda o arquivo com erro ao lado e volta ao último backup local que abrir.
+    func recover() throws {
+        data = try files.recover()
+        loadError = nil
     }
 
     static var nowMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
@@ -64,7 +89,9 @@ final class LibraryModel {
 
     /// Cria o .zip e devolve o arquivo (também guardado em Documentos/backups, os 5 últimos).
     func makeBackup() throws -> URL {
-        try files.makeBackup(data, appVersion: Self.appVersion)
+        // Sem a biblioteca aberta, o backup sairia vazio e empurraria os bons para fora dos 5.
+        if let loadError { throw LibraryError(message: loadError) }
+        return try files.makeBackup(data, appVersion: Self.appVersion)
     }
 
     /// .zip só com o repertório, as cifras e as partituras dele, para mandar a outro aparelho.

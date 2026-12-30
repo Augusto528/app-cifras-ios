@@ -36,8 +36,7 @@ final class RehearsalPlayer: NSObject, AVAudioPlayerDelegate {
     func togglePlay() {
         guard let player else { return }
         if playing { player.pause(); playing = false; ticker?.cancel(); return }
-        try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
+        useAudio()
         player.rate = speed
         player.play()
         playing = true
@@ -53,7 +52,17 @@ final class RehearsalPlayer: NSObject, AVAudioPlayerDelegate {
         guard let player else { return }
         if let a = loopA, let b = loopB, b > a, player.currentTime >= b { player.currentTime = a }
         position = player.currentTime
-        if !player.isPlaying && playing { playing = false; ticker?.cancel() }
+        guard !player.isPlaying && playing else { return }
+        // Com o B no fim da faixa, o áudio acaba antes de o trecho voltar.
+        if let a = loopA, loopB != nil { player.currentTime = a; player.play() } else { playing = false; ticker?.cancel() }
+    }
+
+    /// Só tocar: som normal, inclusive em fone Bluetooth. Gravando: microfone e som juntos.
+    private func useAudio(record: Bool = false) {
+        let session = AVAudioSession.sharedInstance()
+        if record || recording { try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers]) }
+        else { try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers]) }
+        try? session.setActive(true)
     }
 
     func seek(_ t: Double) { player?.currentTime = t; position = t }
@@ -62,6 +71,8 @@ final class RehearsalPlayer: NSObject, AVAudioPlayerDelegate {
         ticker?.cancel()
         player?.stop(); memoPlayer?.stop()
         playing = false; playingMemo = nil
+        // Fechar o painel gravando também termina o arquivo.
+        if recording { recorder?.stop(); recording = false }
     }
 
     // MARK: Memos
@@ -69,8 +80,7 @@ final class RehearsalPlayer: NSObject, AVAudioPlayerDelegate {
     func toggleRecording(into dir: URL) async -> Bool {
         if recording { recorder?.stop(); recording = false; return true }
         guard await AVAudioApplication.requestRecordPermission() else { return false }
-        try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
+        useAudio(record: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyyMMdd-HHmmss"
         let url = dir.appendingPathComponent("memo-\(f.string(from: Date())).m4a")
@@ -84,6 +94,7 @@ final class RehearsalPlayer: NSObject, AVAudioPlayerDelegate {
     func playMemo(_ url: URL) {
         memoPlayer?.stop()
         if playingMemo == url { playingMemo = nil; return }
+        useAudio()
         memoPlayer = try? AVAudioPlayer(contentsOf: url)
         memoPlayer?.delegate = self
         memoPlayer?.play()
@@ -138,7 +149,7 @@ struct RehearsalPanel: View {
                     Button(player.recording ? "Parar a gravação" : "Gravar", systemImage: player.recording ? "stop.circle.fill" : "mic.circle") {
                         Task {
                             let ok = await player.toggleRecording(into: library.files.memosDir(song.id))
-                            if !ok && !player.recording && memos.isEmpty { error = "Sem permissão para usar o microfone." }
+                            if !ok { error = "Não consegui gravar. Confira em Ajustes se a Cifras pode usar o microfone." }
                             memos = library.files.memos(song.id)
                         }
                     }

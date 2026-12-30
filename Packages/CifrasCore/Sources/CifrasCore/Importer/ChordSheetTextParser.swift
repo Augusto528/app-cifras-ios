@@ -164,7 +164,7 @@ public enum ChordSheetTextParser {
         if isChordLine(line) {
             let next = index + 1 < rawLines.count ? rawLines[index + 1].trimmedEnd : nil
             if let next, next.isNotBlank, !isChordLine(next), !tabLine.matches(next), !plainHeader.matches(next),
-               bracketHeader.matchEntire(next) == nil, !isMetadata(next) {
+               bracketHeader.matchEntire(next) == nil, !isInlineHeader(next), !isMetadata(next) {
                 out.append(.chords(merge(line, next)))
                 return index + 2
             }
@@ -174,6 +174,9 @@ public enum ChordSheetTextParser {
         out.append(.chords(ChordLyricLine(segments: [Segment(chord: nil, lyric: line)])))
         return index + 1
     }
+
+    /// "Solo: A E": começa outra seção, não é a letra dos acordes de cima.
+    static func isInlineHeader(_ line: String) -> Bool { inlineHeader.matchEntire(line).map { isChordLine($0[2]) } ?? false }
 
     static func isMetadata(_ line: String) -> Bool {
         keyLine.matches(line) || capoLine.matches(line) || capoNone.matches(line) || tuningLine.matches(line)

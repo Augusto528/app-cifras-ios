@@ -62,6 +62,8 @@ struct SettingsView: View {
                     ColorPrefRow(title: "Cifras", key: Prefs.colorSongs)
                     ColorPrefRow(title: "Partituras", key: Prefs.colorScores)
                     ColorPrefRow(title: "Repertórios", key: Prefs.colorSetlists)
+                    ColorPrefRow(title: "Tocadas no calendário", key: Prefs.colorEvents, fallback: Palette.event)
+                    ColorPrefRow(title: "Ensaios no calendário", key: Prefs.colorRehearsals, fallback: Palette.rehearsal)
                     ColorPrefRow(title: "Sistema (acordes e o resto)", key: Prefs.colorSystem)
                 }
                 BackupSection()
@@ -184,21 +186,22 @@ enum BuildInfo {
     }
 }
 
-/// Escolha de cor guardada nas preferências (número ARGB em texto); "Padrão" volta ao laranja.
+/// Escolha de cor guardada nas preferências (número ARGB em texto); "Padrão" volta à cor original.
 struct ColorPrefRow: View {
     let title: String
     let key: String
+    let fallback: Color
     @AppStorage private var stored: String
 
-    init(title: String, key: String) {
-        self.title = title; self.key = key
+    init(title: String, key: String, fallback: Color = Palette.orange) {
+        self.title = title; self.key = key; self.fallback = fallback
         _stored = AppStorage(wrappedValue: "", key)
     }
 
     var body: some View {
         HStack {
             ColorPicker(title, selection: Binding(
-                get: { Color(pref: stored) ?? Palette.orange },
+                get: { Color(pref: stored) ?? fallback },
                 set: { stored = String($0.argb) }
             ), supportsOpacity: false)
             if !stored.isEmpty { Button("Padrão") { stored = "" }.buttonStyle(.bordered) }

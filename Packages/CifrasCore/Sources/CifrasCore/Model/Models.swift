@@ -82,7 +82,7 @@ public struct SongSummary: Sendable, Equatable, Identifiable {
     public var isMainVersion: Bool { versionGroup == nil }
 }
 
-/// Separador da tela inicial ("Louvor", "Natal"): agrupa cifras e pode ser recolhido.
+/// Categoria da biblioteca ("Louvor", "Natal"), mostrada em abas. `collapsed` só existe pelo formato do backup.
 public struct LibraryGroup: Sendable, Equatable, Identifiable {
     public var id: String
     public var name: String
