@@ -181,6 +181,8 @@ extension ImportDraft {
         s.versionName = previous?.versionName ?? versionOf.map { _ in "Importada" }
         s.scoreId = previous?.scoreId
         s.groupId = previous?.groupId ?? groupId
+        s.audioFile = previous?.audioFile
+        s.ink = previous?.ink ?? SongInk()
         s.folderIds = previous?.folderIds ?? folderId.map { [$0] } ?? []
         return s
     }

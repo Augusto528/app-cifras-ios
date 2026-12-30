@@ -42,7 +42,7 @@ struct SongEditorView: View {
                 TextField("Título *", text: $title)
                 TextField("Artista", text: $artist)
                 TextField("Tom original (Ex.: G, Am, F#)", text: $key)
-                    .textInputAutocapitalization(.characters)
+                    .textInputAutocapitalization(.sentences).autocorrectionDisabled()
                 Stepper("Capotraste: \(capo == 0 ? "sem" : "\(capo)ª casa")", value: $capo, in: 0...12)
                 TextField("Afinação (Padrão)", text: $tuning)
                 TextField("BPM (Ex.: 90)", text: $bpm).keyboardType(.numberPad)
@@ -109,7 +109,9 @@ struct SongEditorView: View {
     private func save() {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else { error = "O título é obrigatório."; return }
-        let cleanKey = key.trimmingCharacters(in: .whitespaces)
+        let parsed = ChordSheetTextParser.parse(sheet)
+        // "Tom:" e "Capo" escritos no meio da cifra valem quando o campo está vazio.
+        let cleanKey = key.isNotBlankUI ? LibrarySearch.normalizeKey(key) : parsed.key ?? ""
         guard cleanKey.isEmpty || TextImporter.isValidKey(cleanKey) else {
             error = "Use um tom como C, F#, Bb ou Am."; return
         }
@@ -122,13 +124,13 @@ struct SongEditorView: View {
         s.title = cleanTitle
         s.artist = artist.trimmingCharacters(in: .whitespaces)
         s.originalKey = cleanKey.isEmpty ? nil : cleanKey
-        s.capo = capo
+        s.capo = capo == 0 ? min(parsed.capo ?? 0, 12) : capo
         s.tuning = tuning.trimmingCharacters(in: .whitespaces).isEmpty ? nil : tuning
         s.bpm = Int(bpm.trimmingCharacters(in: .whitespaces))
         s.durationSeconds = cleanDuration.isEmpty ? nil : parseDuration(cleanDuration)
         s.listenUrl = listenUrl.trimmingCharacters(in: .whitespaces).isEmpty ? nil : listenUrl
         s.notes = notes
-        s.content = ChordSheetTextParser.parse(sheet).content
+        s.content = parsed.content
         do {
             try library.save(s)
             onSaved(library.song(s.id) ?? s)

@@ -38,10 +38,19 @@ public enum BackupPlanner {
         let byId = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let byKey = Dictionary(grouping: existing, by: sameSongKey)
         var plan = RestorePlan(newSongs: [], identical: [], conflicts: [])
+        let incomingIds = Set(backup.songs.map(\.id))
+        // Por nome, só vale quem não tem par próprio no arquivo e é do mesmo tipo: a versão "Acústica"
+        // tem o título e o artista da principal, mas não é ela.
+        func sameName(_ song: Song) -> Song? {
+            byKey[sameSongKey(song)]?.first {
+                !incomingIds.contains($0.id) && ($0.versionGroup == nil) == (song.versionGroup == nil)
+                    && (song.versionGroup == nil || $0.versionName == song.versionName)
+            }
+        }
         var seen = Set<String>()
         // O mesmo arquivo pode trazer a mesma música duas vezes; vale a primeira.
         for song in backup.songs where seen.insert(song.id).inserted {
-            guard let match = byId[song.id] ?? byKey[sameSongKey(song)]?.first else {
+            guard let match = byId[song.id] ?? sameName(song) else {
                 plan.newSongs.append(song)
                 continue
             }
@@ -95,6 +104,13 @@ public enum BackupPlanner {
             case .replace:
                 var s = c.incoming
                 s.id = c.existing.id
+                // Um repertório recebido vem sem pastas, categoria e versão: o que já estava arrumado aqui fica.
+                if s.folderIds.isEmpty { s.folderIds = c.existing.folderIds }
+                s.groupId = s.groupId ?? c.existing.groupId
+                s.versionGroup = s.versionGroup ?? c.existing.versionGroup
+                s.versionName = s.versionName ?? c.existing.versionName
+                s.scoreId = s.scoreId ?? c.existing.scoreId
+                s.audioFile = c.existing.audioFile
                 if let i = out.songs.firstIndex(where: { $0.id == s.id }) { out.songs[i] = s }
                 songIds[c.incoming.id] = s.id
                 replaced += 1
@@ -119,7 +135,10 @@ public enum BackupPlanner {
         // Músicas que vieram do backup: ajusta versão principal e pastas aos ids finais.
         let incomingIds = Set(songIds.values)
         for i in out.songs.indices where incomingIds.contains(out.songs[i].id) {
-            if let g = out.songs[i].versionGroup { out.songs[i].versionGroup = songIds[g] ?? g }
+            if let g = out.songs[i].versionGroup {
+                let root = songIds[g] ?? g
+                out.songs[i].versionGroup = root == out.songs[i].id ? nil : root
+            }
             out.songs[i].folderIds = out.songs[i].folderIds.filter { allFolders[$0] != nil }
         }
 

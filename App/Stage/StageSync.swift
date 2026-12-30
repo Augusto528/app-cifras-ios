@@ -64,8 +64,8 @@ final class StageSync {
         case .ready:
             if let p = l.port?.rawValue { address = Self.localIPv4().map { "\($0):\(p)" } }
         case .failed:
-            status = "Não foi possível abrir a conexão neste aparelho."
             stop()
+            status = "Não foi possível abrir a conexão neste aparelho."
         default: break
         }
     }

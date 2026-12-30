@@ -30,6 +30,8 @@ struct ScoreViewerView: View {
     @State private var tool = InkTool.pen
     @State private var penColor = InkPalette.red
     @State private var live: [Int: [Double]] = [:]
+    /// Última página desenhada: com duas lado a lado, desfazer e limpar valem para ela.
+    @State private var drawnPage: Int?
     @State private var confirmClear = false
     @State private var linkedRoute: ViewerRoute?
     @State private var addToSetlist = false
@@ -48,6 +50,7 @@ struct ScoreViewerView: View {
         let start = ScoreLayout.spreadStart(page: page, perScreen: perScreen)
         return (start..<min(start + perScreen, score.pageCount)).map { $0 }
     }
+    private var inkPage: Int { drawnPage.flatMap { shownPages.contains($0) ? $0 : nil } ?? shownPages.first { score?.ink.strokes($0).isEmpty == false } ?? page }
     private var crop: Bool { score?.cropMargins ?? false }
 
     var body: some View {
@@ -119,10 +122,17 @@ struct ScoreViewerView: View {
         let width = Int(size.width / CGFloat(perScreen) * scale * 1.5)
         for p in wanted {
             if let img = await ScoreImages.page(library.pdfURL(scoreId), id: scoreId, index: p, width: width, crop: crop) {
+                // Já virou de novo: quem cuida das páginas é a leitura seguinte.
+                if Task.isCancelled { return }
                 pages[p] = img
             }
         }
+        if Task.isCancelled { return }
         pages = pages.filter { wanted.contains($0.key) }
+        // Deixa as vizinhas prontas no cache, para virar sem esperar.
+        for p in [(wanted.max() ?? 0) + 1, (wanted.min() ?? 0) - 1] where (0..<score.pageCount).contains(p) && !Task.isCancelled {
+            _ = await ScoreImages.page(library.pdfURL(scoreId), id: scoreId, index: p, width: width, crop: crop)
+        }
     }
 
     @ViewBuilder private func content(_ score: Score) -> some View {
@@ -234,7 +244,7 @@ struct ScoreViewerView: View {
                     }
                 }
             }
-            Button("Modo palco", systemImage: "rectangle.expand.vertical") { stage = true }
+            Button("Modo palco", systemImage: "rectangle.expand.vertical") { inking = false; stage = true }
             Button("Favorita", systemImage: score.isFavorite ? "star.fill" : "star") {
                 library.adjustScore(scoreId) { $0.isFavorite.toggle() }
             }
@@ -296,17 +306,17 @@ struct ScoreViewerView: View {
             }
             Divider().frame(height: 24)
             Button("Desfazer", systemImage: "arrow.uturn.backward") { undo(score) }
-                .disabled(score.ink.strokes(page).isEmpty)
+                .disabled(score.ink.strokes(inkPage).isEmpty)
             Button("Limpar a página", systemImage: "trash") { confirmClear = true }
-                .disabled(score.ink.strokes(page).isEmpty)
+                .disabled(score.ink.strokes(inkPage).isEmpty)
             Spacer()
             Button("Pronto") { inking = false }.buttonStyle(.borderedProminent)
         }
         .labelStyle(.iconOnly)
         .padding(.horizontal, 20).padding(.vertical, 8)
         .background(.bar)
-        .confirmationDialog("Apagar as anotações desta página?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Limpar", role: .destructive) { setStrokes([], page: page) }
+        .confirmationDialog("Apagar as anotações da página \(inkPage + 1)?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Limpar", role: .destructive) { setStrokes([], page: inkPage) }
             Button("Cancelar", role: .cancel) {}
         }
     }
@@ -335,6 +345,7 @@ struct ScoreViewerView: View {
         }
         if !done { live[index] = points; return }
         live[index] = nil
+        drawnPage = index
         guard points.count >= 2 else { return }
         let stroke = InkStroke(color: tool == .highlighter ? InkPalette.yellow : penColor,
                                width: liveWidth, points: points, highlighter: tool == .highlighter)
@@ -346,10 +357,11 @@ struct ScoreViewerView: View {
     }
 
     private func undo(_ score: Score) {
-        var strokes = score.ink.strokes(page)
+        let target = inkPage
+        var strokes = score.ink.strokes(target)
         guard !strokes.isEmpty else { return }
         strokes.removeLast()
-        setStrokes(strokes, page: page)
+        setStrokes(strokes, page: target)
     }
 }
 

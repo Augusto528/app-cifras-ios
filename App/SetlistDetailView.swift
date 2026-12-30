@@ -12,6 +12,7 @@ struct SetlistDetailView: View {
     @State private var name = ""
     @State private var confirmDelete = false
     @State private var error: String?
+    @AppStorage(Prefs.accidental) private var accidental = AccidentalPreference.auto
 
     enum Sheet: Identifiable {
         case add, date, export
@@ -80,8 +81,8 @@ struct SetlistDetailView: View {
         case .add: ItemPickerSheet(target: .setlist(setlistId))
         case .date: DateSheet(setlistId: setlistId)
         case .export:
-            ExportSheet(fileName: setlist.name, hasScores: library.data.hasScores(setlist: setlistId)) { [data = library.data] lyrics, scores in
-                data.exportParts(setlist: setlistId, lyricsOnly: lyrics, includeScores: scores)
+            ExportSheet(fileName: setlist.name, hasScores: library.data.hasScores(setlist: setlistId)) { [data = library.data, accidental] lyrics, scores in
+                data.exportParts(setlist: setlistId, lyricsOnly: lyrics, includeScores: scores, preference: accidental)
             }
         case .item(let i): ItemSettingsSheet(setlistId: setlistId, itemIndex: i)
         case .versions(let i, let songId):
@@ -203,7 +204,7 @@ struct SetlistDetailView: View {
 
     private func keyLabel(_ e: SetlistEntry) -> String? {
         guard let key = e.originalKey, !e.isSeparator else { return nil }
-        return Transposer.transposeKey(key, steps: e.playedSteps, preference: .auto) ?? key
+        return Transposer.transposeKey(key, steps: e.playedSteps, preference: accidental) ?? key
     }
 
     // MARK: Ações
@@ -298,16 +299,18 @@ struct ItemSettingsSheet: View {
     @State private var note = ""
     @State private var loaded = false
 
+    private var isScore: Bool { if case .score = library.data.setlist(setlistId)?.items[safe: itemIndex]?.kind { true } else { false } }
+
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                if !isScore { Section {
                     Toggle("Tom e capo só neste repertório", isOn: $custom)
                     if custom {
                         Stepper("Tom: \(steps > 0 ? "+" : "")\(steps) semitons", value: $steps, in: -6...6)
                         Stepper("Capo: \(capo == 0 ? "sem" : "\(capo)ª casa")", value: $capo, in: 0...12)
                     }
-                } footer: { Text("Desligado, vale o tom e o capo salvos na música.") }
+                } footer: { Text("Desligado, vale o tom e o capo salvos na música.") } }
                 Section("Nota do item") {
                     TextField("Ex.: entrar só no refrão", text: $note, axis: .vertical)
                         .onChange(of: note) { _, v in if v.count > 200 { note = String(v.prefix(200)) } }
@@ -327,8 +330,11 @@ struct ItemSettingsSheet: View {
         guard !loaded, let item = library.data.setlist(setlistId)?.items[safe: itemIndex] else { return }
         loaded = true
         custom = item.transposeSteps != nil || item.playCapo != nil
-        steps = item.transposeSteps ?? 0
-        capo = item.playCapo ?? 0
+        // Sem ajuste próprio, parte do que a música usa: salvar só uma nota não pode mudar o tom.
+        var song: Song?
+        if case .song(let id) = item.kind { song = library.song(id) }
+        steps = item.transposeSteps ?? song?.transposeSteps ?? 0
+        capo = item.playCapo ?? song?.effectivePlayCapo ?? 0
         note = item.note ?? ""
     }
 

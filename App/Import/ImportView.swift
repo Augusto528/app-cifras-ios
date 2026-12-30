@@ -56,7 +56,7 @@ struct ImportView: View {
             }
             .fullScreenCover(isPresented: $camera) {
                 CameraPicker { image in
-                    if let cg = image.cgImage {
+                    if let cg = OcrReader.upright(image) {
                         nonisolated(unsafe) let picture = cg
                         ocr { try OcrReader.text(from: [picture]) }
                     }
@@ -68,7 +68,7 @@ struct ImportView: View {
             .onChange(of: photo) { _, item in
                 guard let item else { return }
                 ocr {
-                    guard let data = try await item.loadTransferable(type: Data.self), let img = UIImage(data: data)?.cgImage
+                    guard let data = try await item.loadTransferable(type: Data.self), let img = UIImage(data: data).flatMap(OcrReader.upright)
                     else { throw OcrReader.OcrError.unreadable }
                     return try OcrReader.text(from: [img])
                 }
@@ -246,7 +246,7 @@ struct ImportPreviewView: View {
             Section {
                 TextField("Título *", text: $draft.title)
                 TextField("Artista", text: $draft.artist)
-                TextField("Tom (Ex.: C, F#, Bb, Am)", text: $draft.key).textInputAutocapitalization(.characters)
+                TextField("Tom (Ex.: C, F#, Bb, Am)", text: $draft.key).textInputAutocapitalization(.sentences).autocorrectionDisabled()
                 Stepper("Capotraste: \(draft.capo == 0 ? "sem" : "\(draft.capo)ª casa")", value: $draft.capo, in: 0...12)
                 TextField("Afinação", text: $draft.tuning)
                 Picker("Categoria", selection: category) {
@@ -266,10 +266,10 @@ struct ImportPreviewView: View {
 
     private func save() {
         guard draft.title.isNotBlankUI else { error = "Informe o título"; return }
-        let key = draft.key.trimmingCharacters(in: .whitespaces)
-        guard key.isEmpty || TextImporter.isValidKey(key) else { error = "Use um tom como C, F#, Bb ou Am"; return }
+        draft.key = LibrarySearch.normalizeKey(draft.key)
+        guard draft.key.isEmpty || TextImporter.isValidKey(draft.key) else { error = "Use um tom como C, F#, Bb ou Am"; return }
         error = nil
-        if let existing = findDuplicate(in: library.data.songs.map(\.summary), title: draft.title, artist: draft.artist) {
+        if let existing = findDuplicate(in: library.summaries, title: draft.title, artist: draft.artist) {
             duplicate = existing
         } else {
             persist()

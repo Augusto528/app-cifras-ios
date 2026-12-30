@@ -82,7 +82,10 @@ struct FollowStageView: View {
                                        description: Text("Aguardando a primeira música…"))
             }
         }
+        .keepAwake()
     }
+
+    private func follow(_ scroll: Double) { position.scrollTo(y: CGFloat(min(max(scroll, 0), 1)) * maxOffset) }
 
     @ViewBuilder private func content(_ m: StageMessage) -> some View {
         if let sheet = m.content {
@@ -91,8 +94,11 @@ struct FollowStageView: View {
                 Color.clear.frame(height: 300)
             }
             .scrollPosition($position)
-            .onScrollGeometryChange(for: CGFloat.self) { max($0.contentSize.height - $0.containerSize.height, 0) } action: { _, new in maxOffset = new }
-            .onChange(of: m.scroll) { _, v in position.scrollTo(y: CGFloat(min(max(v, 0), 1)) * maxOffset) }
+            .onScrollGeometryChange(for: CGFloat.self) { max($0.contentSize.height - $0.containerSize.height, 0) } action: { _, new in
+                // Também ao receber a música: quem entra no meio já vai para o ponto certo.
+                maxOffset = new; follow(m.scroll)
+            }
+            .onChange(of: m.scroll) { _, v in follow(v) }
         } else if let title = m.scoreTitle {
             if let score = library.data.scores.first(where: { TextNormalizer.normalize($0.title) == TextNormalizer.normalize(title) }) {
                 FollowScorePage(score: score, page: m.page ?? 0)

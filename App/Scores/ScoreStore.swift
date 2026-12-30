@@ -52,7 +52,7 @@ struct ScorePage: @unchecked Sendable {
 /// Renderiza páginas do PDF (e miniaturas) fora da tela principal, com cache.
 enum ScoreImages {
     private final class Box { let page: ScorePage; init(_ p: ScorePage) { page = p } }
-    nonisolated(unsafe) private static let cache = NSCache<NSString, Box>()
+    nonisolated(unsafe) private static let cache = { let c = NSCache<NSString, Box>(); c.countLimit = 8; return c }() // ~30 MB por página
     nonisolated(unsafe) private static let thumbs = NSCache<NSString, UIImage>()
     nonisolated(unsafe) private static var cropRects: [String: (Double, Double, Double, Double)?] = [:]
     private static let lock = NSLock()

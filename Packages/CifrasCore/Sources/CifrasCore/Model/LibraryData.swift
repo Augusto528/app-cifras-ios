@@ -26,9 +26,16 @@ public struct LibraryData: Sendable, Equatable, Codable {
         self.folders = folders; self.groups = groups
     }
 
-    public enum FormatError: Error, Equatable {
+    public enum FormatError: LocalizedError, Equatable {
         case notABackup
         case newerVersion(Int)
+
+        public var errorDescription: String? {
+            switch self {
+            case .notABackup: "Este arquivo não é um backup nem um repertório da Cifras."
+            case .newerVersion: "Este arquivo foi feito por uma versão mais nova da Cifras. Atualize o app para abrir."
+            }
+        }
     }
 
     enum CodingKeys: String, CodingKey {

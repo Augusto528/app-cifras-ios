@@ -25,11 +25,11 @@ public enum SheetColumns {
         for section in content.sections {
             let w = weight(section)
             let room = target - filled
-            if w <= room + target * 0.15 || result.count == columns {
-                // Cabe inteira, ou passa pouco do alvo: fica nesta coluna.
+            if w <= room + target * 0.15 || result.count == columns || (section.lines.isEmpty && result[result.count - 1].isEmpty) {
+                // Cabe inteira, passa pouco do alvo ou é só a etiqueta (parte recolhida): fica nesta coluna.
                 result[result.count - 1].append(section)
                 filled += w
-            } else if w <= target {
+            } else if w <= target || section.lines.isEmpty {
                 // Caberia numa coluna nova: começa a próxima.
                 newColumn()
                 result[result.count - 1].append(section)

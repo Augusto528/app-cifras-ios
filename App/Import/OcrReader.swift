@@ -8,6 +8,14 @@ import Vision
 enum OcrReader {
     static let maxPdfPages = 6
 
+    /// Foto tirada com o aparelho em pé vem deitada, com a rotação só anotada: aqui os pixels ficam em pé.
+    static func upright(_ image: UIImage) -> CGImage? {
+        if image.imageOrientation == .up { return image.cgImage }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in image.draw(at: .zero) }.cgImage
+    }
+
     static func text(from images: [CGImage]) throws -> String {
         try images.map { try OcrLayout.toText(words(in: $0)) }.joined(separator: "\n")
     }

@@ -7,12 +7,12 @@ import UniformTypeIdentifiers
 @MainActor
 enum AutoBackupStore {
     static let intervalKey = "autoBackup.interval"
-    static let folderKey = "autoBackup.folder"
+    nonisolated static let folderKey = "autoBackup.folder"
     static let folderNameKey = "autoBackup.folderName"
     static let lastKey = "autoBackup.last"
     static let lastLocalKey = "autoBackup.lastLocal"
     static let errorKey = "autoBackup.error"
-    static let fileName = "Cifras-backup.zip"
+    nonisolated static let fileName = "Cifras-backup.zip"
 
     static func setFolder(_ url: URL) throws {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -29,43 +29,57 @@ enum AutoBackupStore {
         for k in [folderKey, folderNameKey, lastKey, errorKey] { d.removeObject(forKey: k) }
     }
 
-    /// Chamado ao abrir e ao sair do app; `force` ignora o intervalo ("Fazer agora").
+    private static var running = false
+
+    /// Chamado ao abrir e ao sair do app; `force` ignora o intervalo ("Fazer agora"). O .zip é montado fora
+    /// da tela principal (com PDFs grandes leva segundos), e o iOS é avisado para não suspender o app no meio.
     static func run(_ library: LibraryModel, force: Bool = false) {
         guard library.loadError == nil else { return }
         let d = UserDefaults.standard
         let now = LibraryModel.nowMs
         let hasContent = !(library.data.songs.isEmpty && library.data.scores.isEmpty && library.data.setlists.isEmpty)
-        guard hasContent else { return }
+        guard hasContent, !running else { return }
 
-        if AutoBackup.localDue(last: d.object(forKey: lastLocalKey) as? Int64, now: now), (try? library.makeBackup()) != nil {
-            d.set(now, forKey: lastLocalKey)
-        }
-
-        guard let bookmark = d.data(forKey: folderKey) else { return }
+        let local = AutoBackup.localDue(last: d.object(forKey: lastLocalKey) as? Int64, now: now)
         let interval = AutoBackupInterval(rawValue: d.string(forKey: intervalKey) ?? "") ?? .daily
-        guard force || AutoBackup.due(last: d.object(forKey: lastKey) as? Int64, now: now, interval: interval) else { return }
-        do {
-            try export(library, bookmark: bookmark)
-            d.set(now, forKey: lastKey)
-            d.removeObject(forKey: errorKey)
-        } catch {
-            d.set("Não consegui gravar o backup na pasta: \(error.localizedDescription)", forKey: errorKey)
+        let due = force || AutoBackup.due(last: d.object(forKey: lastKey) as? Int64, now: now, interval: interval)
+        let bookmark = due ? d.data(forKey: folderKey) : nil
+        guard local || bookmark != nil else { return }
+
+        running = true
+        let files = library.files, data = library.data, version = LibraryModel.appVersion
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Backup")
+        Task {
+            if local, await Task.detached(operation: { (try? files.makeBackup(data, appVersion: version)) != nil }).value {
+                d.set(now, forKey: lastLocalKey)
+            }
+            if let bookmark {
+                do {
+                    try await Task.detached { try export(data, files, version, now: now, bookmark: bookmark) }.value
+                    d.set(now, forKey: lastKey)
+                    d.removeObject(forKey: errorKey)
+                } catch {
+                    d.set("Não consegui gravar o backup na pasta: \(error.localizedDescription)", forKey: errorKey)
+                }
+            }
+            running = false
+            UIApplication.shared.endBackgroundTask(background)
         }
     }
 
-    private static func export(_ library: LibraryModel, bookmark: Data) throws {
+    nonisolated private static func export(_ library: LibraryData, _ files: LibraryFiles, _ version: String?, now: Int64, bookmark: Data) throws {
         var stale = false
         let folder = try URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale)
         let scoped = folder.startAccessingSecurityScopedResource()
         defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
         if stale, let fresh = try? folder.bookmarkData() { UserDefaults.standard.set(fresh, forKey: folderKey) }
 
-        var data = library.data
-        data.exportedAt = LibraryModel.nowMs
-        data.appVersion = LibraryModel.appVersion
+        var data = library
+        data.exportedAt = now
+        data.appVersion = version
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).zip")
         defer { try? FileManager.default.removeItem(at: tmp) }
-        try library.files.writeArchive(data, to: tmp)
+        try files.writeArchive(data, to: tmp)
 
         let destination = folder.appendingPathComponent(fileName)
         var coordinationError: NSError?

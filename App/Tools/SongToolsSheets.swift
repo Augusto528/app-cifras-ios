@@ -21,7 +21,7 @@ struct VersionsSheet: View {
                 ForEach(library.data.versions(of: songId)) { v in
                     HStack {
                         VStack(alignment: .leading) {
-                            Text(v.versionGroup == nil ? "Principal" : (v.versionName ?? "Sem nome")).font(.headline)
+                            Text(v.versionGroup == nil ? ["Principal", v.versionName].compactMap { $0 }.joined(separator: " · ") : (v.versionName ?? "Sem nome")).font(.headline)
                             Text(v.originalKey.map { "Tom \($0)" } ?? "Sem tom").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()

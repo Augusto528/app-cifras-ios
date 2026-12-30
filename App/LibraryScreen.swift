@@ -36,6 +36,7 @@ struct LibraryScreen: View {
     @State private var showCalendar = false
     @State private var openSetlist: String?
     @State private var addingToFolder = false
+    @State private var deletingFolder = false
     @State private var error: String?
     @AppStorage(Prefs.libraryPreview) private var previewOn = true
     @State private var previewId: String?
@@ -133,6 +134,14 @@ struct LibraryScreen: View {
                     deleting = nil; selection = []; selecting = false
                 }
             }
+            .confirmationDialog("Excluir a pasta \"\(folderId.flatMap { tree[$0]?.name } ?? "")\"?", isPresented: $deletingFolder, titleVisibility: .visible) {
+                Button("Excluir pasta", role: .destructive) {
+                    guard let id = folderId else { return }
+                    let parent = tree[id]?.parentId
+                    run { try library.update { $0.deleteFolder(id) } }
+                    folderId = parent
+                }
+            } message: { Text("As músicas e partituras continuam na biblioteca.") }
             .alert("Cifras", isPresented: errorShown) {
                 Button("OK") { error = nil }
             } message: { Text(error ?? "") }
@@ -159,11 +168,7 @@ struct LibraryScreen: View {
                     Menu("Pasta", systemImage: "folder") {
                         Button("Renomear") { promptFolder(renaming: folderId) }
                         Button("Nova subpasta") { promptFolder(renaming: nil, parent: folderId) }
-                        Button("Excluir pasta", role: .destructive) {
-                            let parent = tree[folderId]?.parentId
-                            run { try library.update { $0.deleteFolder(folderId) } }
-                            self.folderId = parent
-                        }
+                        Button("Excluir pasta", role: .destructive) { deletingFolder = true }
                     }
                 }
                 Button("Palco sincronizado", systemImage: StageSync.shared.role == .leading ? "wifi.circle.fill" : "wifi") { showStage = true }
